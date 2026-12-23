@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rules.Tests", "Rules.Tests\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sim", "Sim\Sim.csproj", "{59151A57-F633-44B3-8A24-53B8A36A6D5C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlameTheRef", "Game\BlameTheRef.csproj", "{0FB1A5F2-DA02-43BE-BEE7-309CBDEF2F17}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,5 +32,9 @@ Global
 		{59151A57-F633-44B3-8A24-53B8A36A6D5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{59151A57-F633-44B3-8A24-53B8A36A6D5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{59151A57-F633-44B3-8A24-53B8A36A6D5C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0FB1A5F2-DA02-43BE-BEE7-309CBDEF2F17}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0FB1A5F2-DA02-43BE-BEE7-309CBDEF2F17}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0FB1A5F2-DA02-43BE-BEE7-309CBDEF2F17}.Release|Any CPU.ActiveCfg = Debug|Any CPU
+		{0FB1A5F2-DA02-43BE-BEE7-309CBDEF2F17}.Release|Any CPU.Build.0 = Debug|Any CPU
 	EndGlobalSection
 EndGlobal

@@ -329,3 +329,12 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 - A Big Call needs the entire hand, so a hand with *Make an example* can only be used on a red.
 - A second yellow sends a player off. Players who are sent off take no further part.
 - Each team has one troublemaker, involved in about a third of its incidents. The two teams are in `Rules/Data/teams.json`.
+
+### Sight, corners and the linesman
+
+- A player is treated as a circle 0.3 m in radius. Markers stand 1 m apart.
+- In open play the referee starts 8 to 17 m away, plus 0.8 m for every Leg already spent, and within 55 degrees of side-on.
+- At a corner, two of the four marked pairs show a sign. Trouble is 3 times likelier at a pair with a sign, and 2 times likelier where the attacking team likes to aim (in its scouting note).
+- The linesman can be asked about any incident. His +3 Heat is added to the call.
+- A sharp view is shown twice and slowly, an ordinary view once at full speed, and an unseen incident not at all.
+- Not in Test A yet: warning players before a corner, choosing what to prepare from the team sheet, and the other half-time choices.
