@@ -6,3 +6,4 @@ TestResults/
 *.user
 .godot/
 build/
+*.csproj.old
