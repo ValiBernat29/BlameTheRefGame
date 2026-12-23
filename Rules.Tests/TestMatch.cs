@@ -7,6 +7,9 @@ internal static class TestMatch
 {
     public static readonly GameData Data = GameData.LoadDefault();
 
+    /// <summary>Fixed prices, so that tests of how things work don't change every time the real ones are tuned.</summary>
+    public static readonly CallTable Prices = CallTable.Parse(new StreamReader(typeof(TestMatch).Assembly.GetManifestResourceStream("prices.json")!).ReadToEnd());
+
     public static readonly Player Sugden = new("Sugden", Side.Home);
     public static readonly Player Kettle = new("Kettle", Side.Away);
 
@@ -34,15 +37,17 @@ internal static class TestMatch
     /// </summary>
     public static GameData With(int authority = 90, int heat = 40, int nerve = 5) => Data with
     {
-        Referee = Data.Referee with { Authority = authority },
+        Calls = Prices,
+        Referee = Data.Referee with { Authority = authority, MaxAuthority = Math.Max(100, authority) },
         Match = Data.Match with
         {
             StartingHeat = heat,
             Nerve = Data.Match.Nerve with { Start = nerve },
             Respect = Data.Match.Respect with { SavesHeat = 0, ExtraNerve = 0 },
+            HalfTime = [],
             Moments = Enumerable.Repeat(Moment.OpenPlay, 8).ToList(),
         },
-        Sight = Data.Sight with { SharpSavesAuthority = 0 },
+        Sight = Data.Sight with { SharpAuthority = 0 },
     };
 
     public static Delivery Play(params string[] tools) => new(tools);

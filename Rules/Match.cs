@@ -30,9 +30,6 @@ public sealed record LegsSettings
     public required int Start { get; init; }
     public required int AtHalfTime { get; init; }
     public required double MetresPerLeg { get; init; }
-    /// <summary>What a sprint in open play costs, and how close it gets the referee, in metres.</summary>
-    public required int Sprint { get; init; }
-    public required double SprintTo { get; init; }
 }
 
 /// <summary>What Authority is good for: whether the players listen.</summary>
@@ -74,6 +71,17 @@ public sealed record LinesmanSettings
     public required int Heat { get; init; }
 }
 
+/// <summary>One way to spend half-time, and what it gives.</summary>
+public sealed record HalfTimeTalk
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public int Authority { get; init; }
+    public int Heat { get; init; }
+    public int Nerve { get; init; }
+    public int Legs { get; init; }
+}
+
 /// <summary>How a match is set up. The numbers live in Data/match.json.</summary>
 public sealed record MatchSettings
 {
@@ -94,6 +102,8 @@ public sealed record MatchSettings
     public required int LookAgainNerve { get; init; }
     public required WordSettings Word { get; init; }
     public required WallSettings Wall { get; init; }
+    /// <summary>The choices at half-time. With none, the second half starts straight away.</summary>
+    public required IReadOnlyList<HalfTimeTalk> HalfTime { get; init; }
     public required Ratings Ratings { get; init; }
     /// <summary>How many times likelier a wound-up player is to be at fault.</summary>
     public required double WindUpFactor { get; init; }
@@ -117,6 +127,8 @@ public enum Phase
     Positioning,
     /// <summary>Something happened: make a call.</summary>
     Deciding,
+    /// <summary>Half-time: choose how to spend it.</summary>
+    HalfTime,
     Over,
 }
 
@@ -135,7 +147,7 @@ public sealed class Match
     private int _bigCallsMade;
     private int _quietCalls;
     private int _cardsWithoutHeat; // Below 0: cards add double Heat.
-    private bool _askedLinesman;
+    private bool _askedLinesman, _hadHalfTime;
     private (Incident Incident, Decision Decision)? _last;
 
     /// <summary>The same seed and the same choices always replay the same match.</summary>
@@ -187,9 +199,6 @@ public sealed class Match
 
     /// <summary>Whether the referee has gone over this incident again.</summary>
     public bool LookedAgain { get; private set; }
-
-    /// <summary>Whether the referee has sprinted to this incident.</summary>
-    public bool Sprinted { get; private set; }
 
     /// <summary>With high Authority, calls add less Heat.</summary>
     public bool Respected => Authority >= _data.Match.Respect.From;
@@ -270,28 +279,6 @@ public sealed class Match
         Heat = Math.Max(0, Heat + _data.Match.Word.Heat);
     }
 
-    /// <summary>Why the referee can't sprint, or null if they can.</summary>
-    public string? WhyNotSprint()
-    {
-        if (Phase != Phase.Deciding || Scene.IsSetPiece || Sprinted || LinesmanSays is not null || LookedAgain) return "It's too late to run.";
-        return _data.Match.Legs.Sprint > Legs ? "You don't have the Legs." : null;
-    }
-
-    /// <summary>Runs right up to an incident in open play, before it happens, and picks the side with the best view.</summary>
-    public SightLevel Sprint()
-    {
-        if (WhyNotSprint() is { } reason) throw new InvalidOperationException(reason);
-        Legs -= _data.Match.Legs.Sprint;
-        Sprinted = true;
-        var from = Stance!.Position;
-        var angle = Math.Atan2(from.Y, from.X);
-        var best = Enumerable.Range(0, 13).Select(i => (i + 1) / 2 * (i % 2 == 0 ? 1 : -1) * Math.PI / 18) // The shortest way round first.
-            .Select(turn => new Stance(Spot.FromAngle(angle + turn) * _data.Match.Legs.SprintTo, new(0, 0)))
-            .MaxBy(stance => LevelFrom(stance))!;
-        WatchFrom(best);
-        return SightLevel;
-    }
-
     /// <summary>Why the referee can't go over the incident again, or null if they can.</summary>
     public string? WhyNotLookAgain()
     {
@@ -347,6 +334,19 @@ public sealed class Match
         }
         if (TroubleIn is { } zone && Scene.FreeKick is not null)
             _incident = _incident with { Situation = _incident.Situation with { InBox = zone != Zone.Wall } };
+    }
+
+    /// <summary>Spends half-time one way, and starts the second half.</summary>
+    public void SpendHalfTime(string id)
+    {
+        if (Phase != Phase.HalfTime) throw new InvalidOperationException("It isn't half-time.");
+        var talk = _data.Match.HalfTime.FirstOrDefault(t => t.Id == id) ?? throw new ArgumentException($"There is no half-time talk called '{id}'.", nameof(id));
+        Authority = Math.Clamp(Authority + talk.Authority, 1, _data.Referee.MaxAuthority);
+        Heat = Math.Max(0, Heat + talk.Heat);
+        Nerve = Math.Clamp(Nerve + talk.Nerve, 0, _data.Match.Nerve.Max);
+        Legs = Math.Clamp(Legs + talk.Legs, 0, _data.Match.Legs.Start);
+        _hadHalfTime = true;
+        Advance();
     }
 
     /// <summary>Why the linesman can't be asked, or null if he can.</summary>
@@ -433,11 +433,12 @@ public sealed class Match
         int Total(ToolEffectKind kind) => TotalOf(kind, decision, delivery, right);
 
         var effect = EffectOf(decision, delivery, right) + (tooSlow ? _data.Match.TooSlow : default);
+        var cost = CostOf(delivery); // Before Authority changes, because that can change the price.
         if (cardShown) CardsShown++;
         if (_favoursOwed[against] > 0) _favoursOwed[against]--;
         var boiledOver = ChangeAuthorityAndHeat(effect);
         var sentOff = cardShown && ShowCard(offender, decision.Card);
-        ChangeNerve(offender, cardShown, CostOf(delivery), playedTools: delivery.Tools.Count > 0);
+        ChangeNerve(offender, cardShown, cost, playedTools: delivery.Tools.Count > 0);
 
         // What lasts beyond this call.
         ChangeMood(offender, Total(ToolEffectKind.CalmPlayers));
@@ -482,13 +483,10 @@ public sealed class Match
             callHeat += _data.Match.Favour.Heat;
         }
         if (_quietCalls > 0) callAuthority = Math.Max(0, callAuthority);
-        callAuthority = -Cut(-callAuthority,
-            Total(ToolEffectKind.CutCallAuthority) + (SightLevel == SightLevel.Sharp ? _data.Sight.SharpSavesAuthority : 0));
-        callHeat = Cut(callHeat, Total(ToolEffectKind.CutCallHeat));
         if (Respected) callHeat = Cut(callHeat, _data.Match.Respect.SavesHeat);
 
-        // What the delivery adds.
-        var effect = new Effect(callAuthority, callHeat
+        // What the view and the delivery add.
+        var effect = new Effect(callAuthority + (SightLevel == SightLevel.Sharp ? _data.Sight.SharpAuthority : 0) + Total(ToolEffectKind.Authority), callHeat
             + Total(ToolEffectKind.Heat) + Total(ToolEffectKind.HeatPerCardShown) + Total(ToolEffectKind.HeatByReplay));
         if (_askedLinesman) effect += new Effect(0, _data.Match.Linesman.Heat);
         if (delivery.BigCall) effect += right ? _data.Match.BigCall.Right : _data.Match.BigCall.Wrong;
@@ -525,7 +523,7 @@ public sealed class Match
             authority += flashpoint.Authority;
             heat = flashpoint.HeatAfter;
         }
-        Authority = Math.Clamp(authority, 0, _data.Referee.Authority);
+        Authority = Math.Clamp(authority, 0, _data.Referee.MaxAuthority);
         Heat = heat;
         return boiledOver;
     }
@@ -600,12 +598,19 @@ public sealed class Match
             return;
         }
         if (CallsMade > 0 && CallsMade == moments.Count / 2)
-            Legs = Math.Min(_data.Match.Legs.Start, Legs + _data.Match.Legs.AtHalfTime);
+        {
+            if (!_hadHalfTime) Legs = Math.Min(_data.Match.Legs.Start, Legs + _data.Match.Legs.AtHalfTime);
+            if (!_hadHalfTime && _data.Match.HalfTime.Count > 0)
+            {
+                Phase = Phase.HalfTime;
+                return;
+            }
+        }
 
         var moment = moments[CallsMade];
         var freeKickFor = moment == Moment.Corner ? FreeKickFor : null;
         if (freeKickFor is not null) moment = Moment.FreeKick;
-        (LinesmanSays, _askedLinesman, Stance, Warned, LookedAgain, Sprinted) = (null, false, null, null, false, false);
+        (LinesmanSays, _askedLinesman, Stance, Warned, LookedAgain) = (null, false, null, null, false);
         _incident = _nextIncident(new(moment, Heat, Players, freeKickFor));
         Scene = _data.Scenes.Create(_rng, moment, _incident, _players, _data.Teams, _data.Match.Legs.Start - Legs);
         if (Scene.IsSetPiece) Phase = Phase.Positioning;

@@ -10,6 +10,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="prices.json" LogicalName="prices.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Rules/Rules.csproj" />
   </ItemGroup>
 </Project>

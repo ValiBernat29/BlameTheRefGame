@@ -1,6 +1,6 @@
 namespace BlameTheRef.Game;
 
-internal enum Step { Title, Run, Stand, Aim, Kick, Watch, Decide, Card, Replay, After, Report, Truth }
+internal enum Step { Title, Run, Stand, Aim, Kick, Watch, Decide, Card, Replay, After, HalfTime, Report, Truth }
 
 /// <summary>
 /// Where a scene from the rules sits on the pitch. A corner is already in pitch metres. In open play the rules
@@ -88,7 +88,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
     private Sight _sight = null!;
 
     private double _clock, _redrawClock, _poseClock, _freeze;
-    private float _act, _shownHeat = 0.4f, _swirl, _shake, _runFrom, _shownBig, _light, _closeness = 1, _excite;
+    private float _act, _shownHeat = 0.4f, _swirl, _shake, _shownBig, _light, _closeness = 1, _excite;
     private bool _struck;
     private int _redraws;
     private Vector3 _look, _eye, _eyeGoal, _lookGoal, _refereeFrom, _refereeGoal, _swirlAt;
@@ -288,16 +288,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         _linesman?.Show(Drawn.Seen);
     }
 
-    /// <summary>A sprint starts from wherever she has got to.</summary>
-    public void Sprint(Stance stance)
-    {
-        (_now!.Stance, Stance, _refereeFrom, _runFrom) = (stance, stance, RefereeAt, (float)StepClock);
-        Closer(8.5f);
-    }
-
-    private float RunTime => Mathf.Max(0.7f, RunLength - 0.2f - _runFrom);
-    public bool Arrived => Step == Step.Run && StepClock > Mathf.Max(RunLength, _runFrom + RunTime);
-    public bool Sprinting => Step == Step.Run && _runFrom > 0;
+    public bool Arrived => Step == Step.Run && StepClock > RunLength;
 
     /// <summary>Goes over what was just seen, slowly.</summary>
     public void LookAgain()
@@ -330,7 +321,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
             case Step.Stand when _now!.Scene.FreeKick is not null: View(new((float)_now.Scene.FreeKick.Ball.X * 0.35f, 25, 55), new((float)_now.Scene.FreeKick.Ball.X * 0.2f, 0, 12.6f), 30); break;
             case Step.Stand: View(new(0, 21.5f, 49), new(0, 0, 11.4f), 23.5f); break;
             case Step.Run or Step.Kick:
-                (_act, Again, _struck, _runFrom) = (0, false, false, 0);
+                (_act, Again, _struck) = (0, false, false);
                 foreach (var actor in _actors) actor.Home = actor.HomeGoal;
                 RefereeAt = _refereeFrom = step == Step.Run ? RunUp : RefereeAt;
                 Closer(_now!.Level == SightLevel.Sharp ? 8.5f : 12.5f);
@@ -347,7 +338,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
                 SideOn(step == Step.Truth ? 6.2f : 5.4f);
                 break;
             case Step.After: ShowReferee(); break;
-            case Step.Report:
+            case Step.Report or Step.HalfTime:
                 RefereeAt = new(0, 0, 52.5f);
                 Stance = new(new(0, 52.5), new(0, 60));
                 View(new(2.7f, 2.2f, 60), new(2.7f, 0.75f, 52.5f), 34);
@@ -493,7 +484,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
             var centre = _now!.Place.Centre;
             View(centre + new Vector3(Mathf.Sin(turn) * 12.5f, 3.8f, Mathf.Cos(turn) * 12.5f), centre + new Vector3(0, 1.9f, 0), 40);
         }
-        if (Step == Step.Run) RefereeAt = _refereeFrom.Lerp(_now!.Place.World(_now.Stance.Position), Mathf.Clamp(((float)StepClock - _runFrom) / RunTime, 0, 1));
+        if (Step == Step.Run) RefereeAt = _refereeFrom.Lerp(_now!.Place.World(_now.Stance.Position), Mathf.Clamp((float)StepClock / (RunLength - 0.2f), 0, 1));
         if (Step is Step.Stand or Step.Aim) foreach (var actor in _actors) actor.Home = actor.Home.MoveToward(actor.HomeGoal, (float)delta * 2.5f);
         if (Step == Step.Decide) RefereeAt = _refereeFrom.Lerp(_refereeGoal, Mathf.SmoothStep(0, 1, Mathf.Clamp((float)StepClock / 1.1f, 0, 1)));
         if (Acting_) Act(delta);
@@ -519,7 +510,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         _shownHeat = Mathf.Lerp(_shownHeat, Heat / 100, 1 - Mathf.Exp((float)-delta * 3));
         _swirl += (float)delta * 0.12f * (1 + _shownHeat * 2.5f + _shake * 9);
         _shownBig = Mathf.MoveToward(_shownBig, BigCall ? 1 : 0, (float)delta * 2.2f);
-        _light = Mathf.MoveToward(_light, Gathered || Step is Step.Truth or Step.Replay or Step.Report ? 1 : 0, (float)delta * 1.5f);
+        _light = Mathf.MoveToward(_light, Gathered || Step is Step.Truth or Step.Replay or Step.Report or Step.HalfTime ? 1 : 0, (float)delta * 1.5f);
         _excite = Mathf.Lerp(_excite, Step == Step.Card ? 1 : Step is Step.After or Step.Replay ? 0.5f : 0.12f + 0.25f * _shownHeat, ease * 0.6f);
         UpdateShaders();
     }
@@ -805,13 +796,13 @@ internal sealed partial class Stage(GameData rules) : Node3D
 
     private void PoseReferee(float time)
     {
-        var target = Gathered ? (_attacker!.Goal + _defender!.Goal) / 2 : Step == Step.Report ? _eyeGoal : _now!.Place.World(Stance.LookAt);
+        var target = Gathered ? (_attacker!.Goal + _defender!.Goal) / 2 : Step is Step.Report or Step.HalfTime ? _eyeGoal : _now!.Place.World(Stance.LookAt);
         var yaw = Facing(RefereeAt, target);
         var stand = Acting.Stand(RefereeAt, yaw, time, 5) with { HandL = new(0.2f, -0.36f, 0.05f) };
         var decision = _now?.Decision ?? default;
         var pose = Step switch
         {
-            Step.Run when StepClock - _runFrom < RunTime => Acting.Run(RefereeAt, yaw, time * (Sprinting ? 15 : 10 - 3 * Tired)) with { Head = new(Tired * 0.4f, 0, 0) },
+            Step.Run when StepClock < RunLength - 0.2f => Acting.Run(RefereeAt, yaw, time * (10 - 3 * Tired)) with { Head = new(Tired * 0.4f, 0, 0) },
             Step.Aim => stand with { HandR = new(-0.02f, -0.12f, 0.5f) },
             Step.Run or Step.Kick or Step.Watch => stand with { Hip = 0.8f, Pelvis = new(0.3f, 0, 0), Head = new(-0.25f, 0, 0), HandL = new(0.12f, -0.38f, 0.28f), HandR = new(-0.12f, -0.38f, 0.28f) },
             Step.Decide when StepClock < 1.1 && _refereeFrom.DistanceTo(_refereeGoal) > 1 => Acting.Run(RefereeAt, Facing(_refereeFrom, _refereeGoal), time * 11),
@@ -823,7 +814,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
             _ => stand,
         };
         // Hands on knees, blowing hard.
-        if (Tired > 0.65f && Step is Step.Stand or Step.Report)
+        if (Tired > 0.65f && Step is Step.Stand or Step.Report or Step.HalfTime)
             pose = pose with { Hip = 0.8f, Pelvis = new(0.75f + Mathf.Sin(time * 5) * 0.05f, 0, 0), Head = new(-0.35f, 0, 0), HandL = new(0.1f, -0.42f, 0.24f), HandR = new(-0.1f, -0.42f, 0.24f) };
         if (Step == Step.Card) pose = stand.To(pose, Mathf.SmoothStep(0.1f, 0.4f, (float)StepClock));
         _referee.Take(pose);

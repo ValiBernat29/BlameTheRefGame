@@ -21,25 +21,28 @@ public class CallTableTests
     }
 
     [Theory]
-    [InlineData(Challenge, false, PlayOn, -6, 9, -2, 4)]
-    [InlineData(Challenge, false, Advantage, -3, 4, 0, 2)]
-    [InlineData(Challenge, false, FoulByDefender, -5, 7, -1, 3)]
-    [InlineData(Challenge, false, FoulByAttacker, -7, 10, -2, 5)]
-    [InlineData(Challenge, true, PlayOn, -6, 9, -2, 4)]
-    [InlineData(Challenge, true, Advantage, -3, 4, 0, 2)]
-    [InlineData(Challenge, true, FoulByDefender, -10, 15, 0, 3)]
-    [InlineData(Challenge, true, FoulByAttacker, -7, 10, -2, 5)]
-    [InlineData(ShirtPull, true, PlayOn, -6, 9, -2, 4)]
-    [InlineData(ShirtPull, true, FoulByDefender, -10, 15, 0, 3)]
-    [InlineData(ShirtPull, true, FoulByAttacker, -5, 7, -1, 3)]
+    [InlineData(Challenge, false, PlayOn, -7, 5, 2, -4)]
+    [InlineData(Challenge, false, Advantage, -4, 3, 2, -3)]
+    [InlineData(Challenge, false, FoulByDefender, -6, 7, 4, -2)]
+    [InlineData(Challenge, false, FoulByAttacker, -7, 9, 4, -1)]
+    [InlineData(Challenge, true, PlayOn, -7, 5, 2, -4)]
+    [InlineData(Challenge, true, Advantage, -4, 3, 2, -3)]
+    [InlineData(Challenge, true, FoulByDefender, -9, 13, 5, -3)]
+    [InlineData(Challenge, true, FoulByAttacker, -7, 9, 4, -1)]
+    [InlineData(ShirtPull, false, PlayOn, -7, 5, 2, -4)]
+    [InlineData(ShirtPull, false, FoulByDefender, -6, 7, 4, -2)]
+    [InlineData(ShirtPull, false, FoulByAttacker, -6, 7, 4, -2)]
+    [InlineData(ShirtPull, true, PlayOn, -7, 5, 2, -4)]
+    [InlineData(ShirtPull, true, FoulByDefender, -9, 13, 5, -3)]
+    [InlineData(ShirtPull, true, FoulByAttacker, -6, 7, 4, -2)]
     public void Each_row_with_every_card_and_mood(
         IncidentKind kind, bool inBox, Restart restart, int homeAuthority, int homeHeat, int awayAuthority, int awayHeat)
     {
         (Card Card, Effect Home, Effect Away)[] cards =
         [
             (None, new(0, 0), new(0, 0)),
-            (Yellow, new(-3, 5), new(-2, 4)),
-            (Red, new(-12, 18), new(-6, 11)),
+            (Yellow, new(1, 5), new(2, 3)),
+            (Red, new(-6, 16), new(3, 11)),
         ];
         var atHome = Against(Side.Home, kind, restart, inBox);
         var away = Against(Side.Away, kind, restart, inBox);
@@ -53,7 +56,7 @@ public class CallTableTests
 
             Assert.Equal(homeTotal, Table.EffectOf(atHome, decision, Calm));
             Assert.Equal(awayTotal, Table.EffectOf(away, decision, Calm));
-            Assert.Equal(homeTotal + new Effect(-2, 3), Table.EffectOf(atHome, decision, 50));
+            Assert.Equal(homeTotal + new Effect(-1, 2), Table.EffectOf(atHome, decision, 50));
             Assert.Equal(awayTotal, Table.EffectOf(away, decision, 50));
         }
     }
@@ -63,12 +66,12 @@ public class CallTableTests
     {
         // Late tackle by the home side, angry crowd, free kick and yellow.
         var lateTackle = new Situation(Challenge, AttackingSide: Side.Away, InBox: false);
-        Assert.Equal(new Effect(-10, 15), Table.EffectOf(lateTackle, new(FoulByDefender, Yellow), 60));
+        Assert.Equal(new Effect(-6, 14), Table.EffectOf(lateTackle, new(FoulByDefender, Yellow), 60));
     }
 
     [Theory]
-    [InlineData(49, -5, 7)]
-    [InlineData(50, -7, 10)]
+    [InlineData(49, -6, 7)]
+    [InlineData(50, -7, 9)]
     public void The_crowd_turns_angry_at_exactly_50(int heat, int authority, int heatChange)
     {
         var tackle = new Situation(Challenge, AttackingSide: Side.Away, InBox: false);
@@ -108,8 +111,8 @@ public class CallTableTests
 
     [Theory]
     [InlineData("\"penalty\"", "\"penalti\"")]
-    [InlineData("\"heat\": 9", "\"heet\": 9")]
-    [InlineData("\"authority\": -6, \"heat\": 9 ", "\"authority\": -6 ")]
+    [InlineData("\"heat\": 13", "\"heet\": 13")]
+    [InlineData("\"authority\": -9, \"heat\": 13 ", "\"authority\": -9 ")]
     [InlineData("\"Advantage\"", "\"PlayOn\"")]
     [InlineData("\"ShirtPull\"", "\"ShirtTug\"")]
     public void Mistakes_in_the_data_are_caught_when_it_loads(string right, string wrong)

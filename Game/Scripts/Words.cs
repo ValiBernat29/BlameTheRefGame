@@ -29,19 +29,24 @@ internal static class Words
         return d.Card == Card.None ? restart : $"{restart}, {d.Card.ToString().ToLowerInvariant()} card";
     }
 
-    public static string Tool(string id) => id switch
+    /// <summary>What a tool gives, in two or three words, and then the catch.</summary>
+    public static (string Gain, string Catch) Tool(Tool tool)
     {
-        "stern-lecture" => "He commits no more fouls today. +6 Heat while the crowd waits.",
-        "captains-word" => "\u221212 Heat. His team is owed a favour: the next call against them costs more.",
-        "quick-restart" => "This call adds 10 less Heat. No linesman, and he bears a grudge.",
-        "whistle-blast" => "This call costs 5 less Authority.",
-        "make-an-example" => "Red card only. Plays the replay: \u221230 Heat if you're right, +30 if not.",
-        "take-the-register" => "Any card. Draw 2 more tools for the next incident.",
-        "i-saw-that" => "The next card you show him pays 4 extra Nerve.",
-        "zero-tolerance" => "Your cards add no Heat for the next 3 incidents.",
-        "whole-class" => "\u22124 Heat for every card shown so far, up to 5.",
-        _ => "",
-    };
+        string Amount(int effect = 0) => Ui.Signed(tool.Effects[effect].Normal);
+        return tool.Id switch
+        {
+            "stern-lecture" => ("HE BEHAVES", $"No more fouls from him. {Amount()} Heat"),
+            "captains-word" => ($"{Amount()} HEAT", "The next call against his team costs more"),
+            "quick-restart" => ($"{Amount()} HEAT", "He bears a grudge. No linesman"),
+            "whistle-blast" => ($"{Amount()} AUTHORITY", "No catch"),
+            "make-an-example" => ($"{Amount()} HEAT", $"Red card only. If you're wrong, +{-tool.Effects[0].Normal}"),
+            "take-the-register" => ($"{Amount()} TOOLS", "Next time. Needs a card"),
+            "i-saw-that" => ($"{Amount()} NERVE", "When you next book him"),
+            "zero-tolerance" => ("COOL CARDS", $"No Heat from cards for {tool.Effects[0].Normal} incidents"),
+            "whole-class" => ($"{Amount()} HEAT", $"For each card shown so far, up to {tool.Effects[0].CardLimit}"),
+            _ => ("", ""),
+        };
+    }
 
     /// <summary>The crowd's reaction. It follows how popular the call was and never hints at whether it was right.</summary>
     public static string Reaction(CallResult result, bool againstHome, int number)
@@ -50,7 +55,7 @@ internal static class Words
         if (result.Flashpoint) return "It all boils over. Handbags, then actual bags. Somebody has thrown a pie.";
         string[] lines = (againstHome, result.Effect.Heat) switch
         {
-            (_, <= 0) => ["A strange calm settles. Somebody applauds, then looks around, embarrassed.", "The noise drains away. You can hear the tea urn."],
+            (true, <= 0) or (false, <= -10) => ["A strange calm settles. Somebody applauds, then looks around, embarrassed.", "The noise drains away. You can hear the tea urn."],
             (true, >= 18) => ["The home end invites you to visit an optician. It is not a polite invitation.", "Four thousand people have just learned your surname.", "A man in row C has gone the colour of the corner flag."],
             (true, _) => ["Boos. Ordinary, workmanlike boos.", "The home bench stands up as one, then sits down in stages.", "'You're having a laugh, ref.' You are not."],
             (false, >= 12) => ["The away bench are on their feet. The home fans offer them directions to the coach park.", "Port Addle's manager mimes writing a letter."],
@@ -58,6 +63,14 @@ internal static class Words
         };
         return lines[number % lines.Length];
     }
+
+    public static (string Title, string Small) HalfTime(string id) => id switch
+    {
+        "captains" => ("TALK TO THE\nCAPTAINS", "Both of them, sternly"),
+        "tunnel" => ("STAND IN\nTHE TUNNEL", "Arms folded. Let them walk past you"),
+        "tea" => ("TEA AND A\nSIT-DOWN", "Two sugars"),
+        _ => (id, ""),
+    };
 
     public static (string Title, string Text) Verdict(Verdict verdict) => verdict switch
     {

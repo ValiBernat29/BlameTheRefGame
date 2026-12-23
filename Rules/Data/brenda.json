@@ -1,6 +1,7 @@
 {
   "name": "Brenda Stone",
-  "authority": 85,
+  "authority": 60,
+  "maxAuthority": 100,
   "nervePerCard": 2,
   "heatPerCard": 5,
   "extraLegBeyond": 12,

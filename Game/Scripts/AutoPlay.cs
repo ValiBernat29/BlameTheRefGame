@@ -14,6 +14,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
     private readonly string _folder = Argument("autoplay")!;
     private readonly string _style = Argument("style") ?? "right";
     private int _shots;
+    private bool _hadHalfTime;
     private bool Clever => _style is "tools" or "big";
 
     public override async void _Ready()
@@ -43,7 +44,12 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Click("Kick");
         await Until(() => main.Step is Step.Run or Step.Stand);
         var match = main.Match;
-        while (main.Step != Step.Report) await PlayIncident(match);
+        while (main.Step != Step.Report)
+        {
+            if (main.Step == Step.HalfTime) await SpendHalfTime(match);
+            await PlayIncident(match);
+        }
+        Expect(match.CallsMade <= 4 || _hadHalfTime, "There was no half-time.");
         await Wait(1);
         await Shot("report");
         GD.Print($"{match.Report.Verdict}: {match.CallsMade} calls, accuracy {match.Accuracy:0.00}, Authority {match.Authority}");
@@ -58,6 +64,19 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Click("New");
         await Until(() => main.Step == Step.Title);
         await Wait(0.3);
+    }
+
+    private async Task SpendHalfTime(Match match)
+    {
+        await Wait(0.8);
+        await Shot("half-time");
+        var talk = _style switch { "slow" or "reds" => "captains", "right" => "tunnel", _ => "tea" };
+        await PointAt(overlay.Find(talk)!.GetGlobalTransform() * new Vector2(30, 80));
+        await Wait(0.3);
+        await Click(talk);
+        await Until(() => main.Step is Step.Run or Step.Stand);
+        Expect(match.CallsMade == 4 && main.Authority == match.Authority && main.Heat == match.Heat, "Half-time went wrong.");
+        _hadHalfTime = true;
     }
 
     private async Task PlayIncident(Match match)
@@ -103,13 +122,6 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         {
             await Wait(0.6);
             await Shot("run");
-            if (Clever && match.WhyNotSprint() is null)
-            {
-                await Click("Sprint");
-                Expect(match.Sprinted && main.LegsLeft == match.Legs, "The sprint didn't happen.");
-                await Wait(0.5);
-                await Shot("sprint");
-            }
         }
         await Until(() => main.Step == Step.Watch);
         var incident = main.Now.Incident!;
@@ -120,6 +132,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Until(() => main.Step == Step.Decide || Stage.Again);
         if (main.Step == Step.Watch) { await Wait(1.9); await Shot("slow"); await PressKey(Key.Space); }
         await Until(() => main.Step == Step.Decide);
+        Expect(main.TimeLeft is not null == (match.SecondsToDecide is not null && !match.Hand.Any(main.IsNew)), "The clock is wrong.");
         await Wait(1.6);
         await Shot("decide");
         if (Clever && match.WhyNotLookAgain() is null)
@@ -153,7 +166,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Shot("after");
         Expect(main.Authority == match.Authority && main.Heat == match.Heat && main.Nerve == match.Nerve && main.LegsLeft == match.Legs, "The meters don't match the rules.");
         await Click("Next");
-        await Until(() => main.Step is Step.Run or Step.Stand or Step.Report);
+        await Until(() => main.Step is Step.Run or Step.Stand or Step.HalfTime or Step.Report);
     }
 
     private async Task MakeCall(Match match, Incident incident)

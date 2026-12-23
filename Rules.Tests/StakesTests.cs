@@ -23,8 +23,8 @@ public class StakesTests
     // ---- Authority
 
     [Theory]
-    [InlineData(60, 4)]
-    [InlineData(59, 7)]
+    [InlineData(70, 4)]
+    [InlineData(69, 7)]
     public void Respected_referees_stir_up_less(int authority, int heat) =>
         Assert.Equal(heat, OpenPlay(authority).Decide(Foul).Effect.Heat);
 
@@ -70,7 +70,7 @@ public class StakesTests
             var match = AtCorner(seed);
             var pair = (int)(seed % (ulong)match.Scene.Pairs.Count);
             match.Warn(pair);
-            Assert.Equal((3, 44), (match.Nerve, match.Heat));
+            Assert.Equal((3, 39), (match.Nerve, match.Heat));
             Assert.NotNull(match.WhyNotWarn((pair + 1) % match.Scene.Pairs.Count)); // One per kick.
             match.StandAt(new(match.Scene.RefereeStart, new(0, 6)));
             var trouble = match.Scene.PairOf(match.Current!.Attacker);
@@ -106,34 +106,55 @@ public class StakesTests
         Assert.Equal(3, levels.Count);
     }
 
-    // ---- Legs
+    // ---- Half-time
 
-    [Fact]
-    public void A_sprint_costs_3_Legs_and_nearly_always_gives_a_sharp_view()
+    private static Match AtHalfTime()
     {
-        int before = 0, after = 0;
-        for (ulong seed = 0; seed < 1000; seed++)
-        {
-            var match = OpenPlay(seed: seed);
-            if (match.SightLevel == SightLevel.Sharp) before++;
-            Assert.Equal(match.Sprint(), match.SightLevel);
-            if (match.SightLevel == SightLevel.Sharp) after++;
-            Assert.Equal(7, match.Legs);
-            Assert.Equal(5, match.Stance!.Position.Length, 6);
-            Assert.NotNull(match.WhyNotSprint());
-        }
-        Assert.InRange(before, 100, 600);
-        Assert.InRange(after, 950, 1000);
+        var data = With(authority: 50, heat: 40, nerve: 3);
+        var match = new Match(data with { Match = data.Match with { HalfTime = Data.Match.HalfTime } }, 1, null, _ => HomeTackle(Card.None));
+        for (var i = 0; i < 4; i++) match.Decide(new(Restart.PlayOn));
+        return match;
     }
 
-    [Fact]
-    public void There_is_no_sprinting_without_Legs_at_a_corner_or_after_the_event()
+    [Theory]
+    [InlineData("captains", 0, -20, 0)]
+    [InlineData("tunnel", 12, 0, 0)]
+    [InlineData("tea", 0, 0, 4)]
+    public void Half_time_gives_one_thing_back(string talk, int authority, int heat, int nerve)
     {
-        Assert.NotNull(OpenPlay(legs: 2).WhyNotSprint());
-        Assert.NotNull(AtCorner().WhyNotSprint());
-        var match = OpenPlay();
-        match.AskLinesman();
-        Assert.NotNull(match.WhyNotSprint());
+        var match = AtHalfTime();
+        Assert.Equal((Phase.HalfTime, false), (match.Phase, match.IsOver));
+        Assert.Null(match.Current);
+        var before = (match.Authority, match.Heat, match.Nerve);
+        match.SpendHalfTime(talk);
+        Assert.Equal((before.Authority + authority, Math.Max(0, before.Heat + heat), Math.Min(10, before.Nerve + nerve)), (match.Authority, match.Heat, match.Nerve));
+        Assert.Equal((Phase.Deciding, 4), (match.Phase, match.CallsMade));
+        Assert.Throws<InvalidOperationException>(() => match.SpendHalfTime(talk)); // Only once.
+        for (var i = 0; i < 4; i++) match.Decide(new(Restart.PlayOn));
+        Assert.True(match.IsOver);
+    }
+
+    // ---- Control
+
+    /// <summary>However a match stands, there is a call that wins Authority or cools it, and one that does the opposite.</summary>
+    [Fact]
+    public void Every_incident_can_be_steered_both_ways()
+    {
+        for (ulong seed = 0; seed < 300; seed++)
+        {
+            var match = new Match(Data, seed);
+            while (!match.IsOver)
+            {
+                if (match.Phase == Phase.HalfTime) match.SpendHalfTime("tea");
+                if (match.Phase == Phase.Positioning) match.StandAt(new(match.Scene.RefereeStart, new(0, 6)));
+                var effects = Data.Calls.DecisionsFor(match.Current!.Situation).Select(d => match.Preview(d, Delivery.Plain).IfRight).ToList();
+                Assert.Contains(effects, e => e.Authority > 0);
+                Assert.Contains(effects, e => e.Authority < 0);
+                Assert.Contains(effects, e => e.Heat <= 0);
+                Assert.Contains(effects, e => e.Heat >= 10);
+                match.Decide(new(Restart.PlayOn));
+            }
+        }
     }
 
     // ---- No leaks
@@ -148,13 +169,12 @@ public class StakesTests
                 {
                     var match = new Match(Data with { Match = Data.Match with { Moments = Enumerable.Repeat(moment, 8).ToList() } }, seed, null,
                         _ => new(new(kind, Side.Home, moment == Moment.Corner), truth, Sugden, Kettle));
-                    var told = new List<object?> { match.WhyNotSprint(), match.WhyNotWarn(0), match.SecondsToDecide };
+                    var told = new List<object?> { match.WhyNotWarn(0), match.SecondsToDecide };
                     if (match.Phase == Phase.Positioning)
                     {
                         match.Warn(0);
                         match.StandAt(new(match.Scene.RefereeStart, new(0, 6)));
                     }
-                    else told.Add(match.Sprint());
                     told.AddRange([match.SightLevel, match.WhyNotLookAgain(), match.WhyNotAskLinesman(), match.Current!.Attacker, match.Current.Situation, match.Heat, match.Nerve, match.Legs]);
                     told.Add(match.RunOutOfTime());
                     return string.Join("|", told);

@@ -138,7 +138,7 @@ public class PositioningTests
     }
 
     [Fact]
-    public void A_sharp_view_saves_3_Authority()
+    public void A_sharp_view_wins_2_Authority()
     {
         var data = With() with { Sight = Data.Sight };
         var levels = new HashSet<SightLevel>();
@@ -147,7 +147,7 @@ public class PositioningTests
             var match = new Match(data, seed, null, _ => HomeTackle(Card.None));
             var level = match.SightLevel;
             levels.Add(level);
-            Assert.Equal(level == SightLevel.Sharp ? -2 : -5, match.Decide(Foul).Effect.Authority);
+            Assert.Equal(level == SightLevel.Sharp ? -3 : -5, match.Decide(Foul).Effect.Authority);
         }
         Assert.Equal(3, levels.Count);
     }
@@ -179,10 +179,10 @@ public class PositioningTests
     }
 
     [Theory]
-    [InlineData(50, 0.65, Verdict.Respected)]
-    [InlineData(50, 0.64, Verdict.PopularButWrong)]
-    [InlineData(49, 0.65, Verdict.RightButHated)]
-    [InlineData(49, 0.64, Verdict.OutOfYourDepth)]
+    [InlineData(60, 0.65, Verdict.Respected)]
+    [InlineData(60, 0.64, Verdict.PopularButWrong)]
+    [InlineData(59, 0.65, Verdict.RightButHated)]
+    [InlineData(59, 0.64, Verdict.OutOfYourDepth)]
     [InlineData(90, 0.39, Verdict.Failed)]
     [InlineData(90, 0.40, Verdict.PopularButWrong)]
     [InlineData(0, 1.0, Verdict.Abandoned)]

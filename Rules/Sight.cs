@@ -20,8 +20,8 @@ public sealed record SightSettings
     public required double BodyRadius { get; init; }
     /// <summary>How much of a player must be in view for him to count as seen.</summary>
     public required double SeenShare { get; init; }
-    /// <summary>How much less Authority a call costs when the incident was seen sharply.</summary>
-    public required int SharpSavesAuthority { get; init; }
+    /// <summary>The Authority a call wins when the incident was seen sharply, right or wrong.</summary>
+    public required int SharpAuthority { get; init; }
 }
 
 public enum SightLevel { Unseen, Seen, Sharp }

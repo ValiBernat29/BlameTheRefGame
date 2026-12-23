@@ -47,7 +47,7 @@ public class MatchTests
     public void Kick_off()
     {
         var match = new Match(Data, 1);
-        Assert.Equal((85, 50, 5, 3), (match.Authority, match.Heat, match.Nerve, match.Hand.Count));
+        Assert.Equal((60, 45, 5, 3), (match.Authority, match.Heat, match.Nerve, match.Hand.Count));
         var calls = 0;
         for (; !match.IsOver; calls++)
         {
@@ -69,7 +69,7 @@ public class MatchTests
 
     [Theory]
     [InlineData(66, 71, 99, false)]
-    [InlineData(67, 46, 50, true)]
+    [InlineData(67, 56, 50, true)]
     public void Reaching_100_Heat_causes_a_flashpoint(int heat, int authority, int heatAfter, bool flashpoint)
     {
         var result = MatchOf(HomeTackle(Card.Red), heat: heat).Decide(SendOff);
@@ -90,7 +90,7 @@ public class MatchTests
     [Fact]
     public void A_flashpoint_can_abandon_the_match()
     {
-        var result = MatchOf(HomeTackle(Card.Red), authority: 40, heat: 90).Decide(SendOff);
+        var result = MatchOf(HomeTackle(Card.Red), authority: 30, heat: 90).Decide(SendOff);
         Assert.True(result is { Flashpoint: true, Abandoned: true, Authority: 0 });
     }
 

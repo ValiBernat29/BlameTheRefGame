@@ -4,9 +4,10 @@ namespace BlameTheRef.Rules.Tests;
 
 internal static class RandomPlay
 {
-    /// <summary>At a corner, runs to a random spot that the rules allow, or stands still.</summary>
+    /// <summary>Spends half-time at random. At a corner, runs to a random spot that the rules allow, or stands still.</summary>
     public static void TakeSpot(Match match, Rng chooser)
     {
+        if (match.Phase == Phase.HalfTime) match.SpendHalfTime(chooser.Pick(TestMatch.Data.Match.HalfTime, _ => 1).Id);
         if (match.Phase != Phase.Positioning) return;
         var spot = new Spot(chooser.Between(-20, 20), chooser.Between(1, 30));
         if (match.WhyNotStandAt(spot) is not null) spot = match.Scene.RefereeStart;

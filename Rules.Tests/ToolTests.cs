@@ -39,27 +39,18 @@ public class ToolTests
     }
 
     [Fact]
-    public void Quick_restart_cuts_10_Heat_from_the_call_and_leaves_a_grudge()
+    public void Quick_restart_cools_8_Heat_and_leaves_a_grudge()
     {
         var match = Repeating(HomeTackle(Card.Yellow), ["quick-restart"]);
-        Assert.Equal(new Effect(-8, 7), match.Decide(Book, Play("quick-restart")).Effect);
+        Assert.Equal(new Effect(-8, 9), match.Decide(Book, Play("quick-restart")).Effect);
         Assert.Equal(Mood.WoundUp, MoodOf(match, Sugden));
     }
 
     [Fact]
-    public void Quick_restart_matches_the_worked_example()
-    {
-        // Angry crowd, free kick and yellow against home: 5 Heat instead of 15, before Brenda's own 5 for the card.
-        var noExtra = With(heat: 60) with { Referee = Data.Referee with { HeatPerCard = 0 } };
-        var match = new Match(noExtra, 1, ["quick-restart"], _ => HomeTackle(Card.Yellow));
-        Assert.Equal(new Effect(-10, 5), match.Decide(Book, Play("quick-restart")).Effect);
-    }
-
-    [Fact]
-    public void Quick_restart_and_whistle_blast_never_turn_a_cost_into_a_gain()
+    public void Quick_restart_and_whistle_blast_turn_a_cost_into_a_gain()
     {
         var match = Repeating(AwayTackle(Card.None), ["quick-restart", "whistle-blast"]);
-        Assert.Equal(new Effect(0, 0), match.Decide(Foul, Play("quick-restart", "whistle-blast")).Effect);
+        Assert.Equal(new Effect(5, -5), match.Decide(Foul, Play("quick-restart", "whistle-blast")).Effect);
     }
 
     [Fact]
@@ -87,10 +78,10 @@ public class ToolTests
     }
 
     [Fact]
-    public void Whistle_blast_saves_5_Authority_and_two_save_10()
+    public void Whistle_blast_wins_6_Authority_and_two_win_12()
     {
-        Assert.Equal(new Effect(-3, 17), Repeating(HomeTackle(Card.Yellow), ["whistle-blast"]).Decide(Book, Play("whistle-blast")).Effect);
-        Assert.Equal(new Effect(-7, 30), Repeating(HomeTackle(Card.Red), ["whistle-blast", "whistle-blast"])
+        Assert.Equal(new Effect(-2, 17), Repeating(HomeTackle(Card.Yellow), ["whistle-blast"]).Decide(Book, Play("whistle-blast")).Effect);
+        Assert.Equal(new Effect(-5, 30), Repeating(HomeTackle(Card.Red), ["whistle-blast", "whistle-blast"])
             .Decide(SendOff, Play("whistle-blast", "whistle-blast")).Effect);
     }
 

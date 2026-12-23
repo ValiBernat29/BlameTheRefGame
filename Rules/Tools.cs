@@ -11,10 +11,8 @@ public enum ToolEffectKind
 {
     /// <summary>Changes Heat by the amount.</summary>
     Heat,
-    /// <summary>Takes the amount off the Heat this call adds, down to 0. A negative amount adds to it.</summary>
-    CutCallHeat,
-    /// <summary>Takes the amount off the Authority this call costs, down to 0. A negative amount adds to it.</summary>
-    CutCallAuthority,
+    /// <summary>Changes Authority by the amount.</summary>
+    Authority,
     /// <summary>Changes Heat by the amount if the call was right, and by its opposite if not. Plays the replay.</summary>
     HeatByReplay,
     /// <summary>Changes Heat by the amount for every card shown this match, this call's included.</summary>
@@ -93,7 +91,9 @@ public sealed record ToolBox
 public sealed record Referee
 {
     public required string Name { get; init; }
+    /// <summary>What the referee starts with, and the most they can have.</summary>
     public required int Authority { get; init; }
+    public required int MaxAuthority { get; init; }
     public required int NervePerCard { get; init; }
     public required int HeatPerCard { get; init; }
     /// <summary>Moving further than this many metres costs one more Leg.</summary>

@@ -8,7 +8,7 @@ This is **Test A**: one match, to find out whether it is fun, now drawn in the s
 
 Open `Game/project.godot` in Godot 4.8 (.NET edition, with the .NET 10 SDK installed) and press F5.
 
-Watch each incident on the pitch, click whoever is to blame, and pick a card. In open play you can sprint (S) to get closer. At corners and free kicks, click where to stand, then where to look (right-click goes back). Before the kick, click two players who are at it for a quiet word. At free kicks, choose who minds the wall.
+Watch each incident on the pitch, click whoever is to blame, and pick a card. Every option shows what it does to Authority and Heat before you choose. At corners and free kicks, click where to stand, then where to look (right-click goes back). Before the kick, click two players who are at it for a quiet word. At free kicks, choose who minds the wall.
 
 Space moves on, Tab opens sliders for the drawing and shows the speed, F10 swaps a sharper picture for a faster one, F11 is full screen.
 
@@ -16,7 +16,7 @@ Space moves on, Tab opens sliders for the drawing and shows the speed, F10 swaps
 
 - `Rules/`: every rule, in plain C#. All the numbers are in `Rules/Data/` and can be changed without touching code.
 - `Rules.Tests/`: tests for the rules. Run `dotnet test Rules.Tests`.
-- `Sim/`: four bots that play thousands of matches. Run `dotnet run -c Release --project Sim 5000`.
+- `Sim/`: bots that play thousands of matches. Run `dotnet run -c Release --project Sim 5000`.
 - `Game/`: the Godot project. It shows the match and contains no rules.
 - `docs/GAME_DESIGN.md`: rules, numbers and what to build first. Section 14 has the numbers in use now.
 - `docs/ART_DIRECTION.md`: the look, and how to test it.

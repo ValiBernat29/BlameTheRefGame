@@ -11,7 +11,6 @@ public abstract class Bot(string name)
     public string Name => name;
 
     /// <summary>Parts of the game this bot leaves alone, to find out what they are worth.</summary>
-    public bool Sprints { get; init; } = true;
     public bool LooksAgain { get; init; } = true;
     public bool HasWords { get; init; } = true;
     public bool Moves { get; init; } = true;
@@ -20,8 +19,8 @@ public abstract class Bot(string name)
 
     public CallResult PlayIncident(Match match, GameData data, Rng rng)
     {
+        if (match.Phase == Phase.HalfTime) match.SpendHalfTime(HalfTime(match, rng));
         if (match.Phase == Phase.Positioning) Prepare(match, rng);
-        else if (Sprints && match.SightLevel != SightLevel.Sharp && match.WhyNotSprint() is null) match.Sprint();
         var incident = match.Current!;
         if (LooksAgain && match.WhyNotLookAgain() is null) match.LookAgain();
         var decisions = data.Calls.DecisionsFor(incident.Situation).ToList();
@@ -29,6 +28,11 @@ public abstract class Bot(string name)
         var decision = Decide(match, belief, decisions, rng);
         return match.Decide(decision, UsesTools ? Deliver(match, data, decision, sure) : Delivery.Plain);
     }
+
+    /// <summary>Always the same half-time talk, or null for whatever is needed most.</summary>
+    public string? Talk { get; init; }
+
+    protected virtual string HalfTime(Match match, Rng rng) => Talk ?? (match.Heat >= 60 ? "captains" : match.Authority < 60 ? "tunnel" : "tea");
 
     private void Prepare(Match match, Rng rng)
     {
@@ -90,14 +94,13 @@ public abstract class Bot(string name)
     {
         var cost = data.Calls.EffectOf(match.Current!.Situation, decision, match.Heat);
         var heat = cost.Heat + (decision.Card == Card.None ? 0 : data.Referee.HeatPerCard);
-        var authority = -cost.Authority - (match.SightLevel == SightLevel.Sharp ? data.Sight.SharpSavesAuthority : 0);
         var delivery = Delivery.Plain;
         foreach (var tool in match.Hand.OrderBy(t => t.Nerve))
         {
             var helps = tool.Id switch
             {
-                "whistle-blast" => authority >= 3,
-                "quick-restart" => heat >= 9,
+                "whistle-blast" => match.Authority <= 90,
+                "quick-restart" => match.Heat + heat >= 45,
                 "captains-word" => match.Heat + heat >= 60,
                 "make-an-example" => sure,
                 "take-the-register" => true,
@@ -108,7 +111,6 @@ public abstract class Bot(string name)
             var more = delivery with { Tools = [.. delivery.Tools, tool.Id] };
             if (!helps || match.WhyNot(decision, more) is not null) continue;
             delivery = more;
-            if (tool.Id == "whistle-blast") authority -= 5;
         }
         var spare = match.Hand.Select(t => t.Id).ToList();
         foreach (var used in delivery.Tools) spare.Remove(used);
@@ -131,6 +133,41 @@ public sealed class Careful(string name = "Careful") : Bot(name)
         (sure && match.Heat >= 60 ? BigCall(match, decision) : null) ?? base.Deliver(match, data, decision, sure);
 }
 
+/// <summary>Calls what it believes, but bends when things get out of hand and it isn't sure.</summary>
+public sealed class Canny() : Bot("Canny")
+{
+    protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) =>
+        match.SightLevel != SightLevel.Sharp && (match.Authority < 40 || match.Heat >= 75) ? CrowdPleaser.Favourite(match, options) : belief;
+}
+
+/// <summary>Gives whatever goes down best, and never mind what happened.</summary>
+public sealed class CrowdPleaser() : Bot("Pleaser")
+{
+    protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) => Favourite(match, options);
+
+    public static Decision Favourite(Match match, IReadOnlyList<Decision> options) => options.MaxBy(d =>
+    {
+        var effect = match.Preview(d, Delivery.Plain).IfRight;
+        return effect.Authority - effect.Heat * (match.Heat >= 60 ? 1.5 : 0.7);
+    });
+}
+
+/// <summary>Somebody new: always right about what happened, but leaves tools, words and positions alone.</summary>
+public sealed class Newcomer : Bot
+{
+    public Newcomer() : base("Newcomer") => (UsesTools, HasWords, Moves, LooksAgain) = (false, false, false, false);
+
+    protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) =>
+        new(match.Current!.Truth.Restart, match.Current.Truth.Card);
+}
+
+/// <summary>Shows a harder or softer card than it believes in.</summary>
+public sealed class Leaning(string name, int step) : Bot(name)
+{
+    protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) =>
+        belief.Restart == Restart.PlayOn ? belief : belief with { Card = (Card)Math.Clamp((int)belief.Card + step, 0, 2) };
+}
+
 /// <summary>Finds somebody to book at every incident.</summary>
 public sealed class CardHappy() : Bot("Card-happy")
 {
@@ -150,6 +187,8 @@ public sealed class AllIn() : Bot("All-in")
 
 public sealed class RandomBot() : Bot("Random")
 {
+    protected override string HalfTime(Match match, Rng rng) => rng.Pick<string>(["captains", "tunnel", "tea"], _ => 1);
+
     protected override Stance ChooseStance(Match match, Rng rng) => new(match.Scene.RefereeStart, new(0, 7));
 
     protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) =>

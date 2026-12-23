@@ -1,7 +1,7 @@
 {
-  "startingHeat": 50,
+  "startingHeat": 45,
   "handSize": 3,
-  "flashpoint": { "atHeat": 100, "authority": -25, "heatAfter": 50 },
+  "flashpoint": { "atHeat": 100, "authority": -15, "heatAfter": 50 },
   "nerve": { "start": 5, "max": 10, "perIncident": 1, "withoutTools": 2 },
   "favour": { "authority": -4, "heat": 6 },
   "bigCall": {
@@ -11,15 +11,20 @@
     "quietCallsWhenRight": 1,
     "wrong": { "authority": -40, "heat": 0 }
   },
-  "legs": { "start": 10, "atHalfTime": 4, "metresPerLeg": 6, "sprint": 3, "sprintTo": 5 },
-  "respect": { "from": 60, "savesHeat": 3, "ignoredBelow": 30, "extraNerve": 1 },
+  "legs": { "start": 10, "atHalfTime": 4, "metresPerLeg": 6 },
+  "respect": { "from": 70, "savesHeat": 3, "ignoredBelow": 30, "extraNerve": 1 },
   "clock": [ { "fromHeat": 50, "seconds": 20 }, { "fromHeat": 70, "seconds": 14 }, { "fromHeat": 85, "seconds": 9 } ],
   "tooSlow": { "authority": 0, "heat": 5 },
   "lookAgainNerve": 1,
   "word": { "nerve": 2, "heat": -6 },
   "wall": { "heat": -5, "behavesPercent": 67 },
+  "halfTime": [
+    { "id": "captains", "name": "Talk to both captains", "heat": -20 },
+    { "id": "tunnel", "name": "Stand tall in the tunnel", "authority": 12 },
+    { "id": "tea", "name": "Tea and a sit-down", "nerve": 4, "legs": 4 }
+  ],
   "linesman": { "rightPercent": 75, "heat": 3 },
-  "ratings": { "highAuthority": 50, "accurate": 0.65, "failedBelow": 0.4 },
+  "ratings": { "highAuthority": 60, "accurate": 0.65, "failedBelow": 0.4 },
   "windUpFactor": 2,
   "moments": [ "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner" ]
 }

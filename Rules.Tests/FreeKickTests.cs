@@ -130,7 +130,7 @@ public class FreeKickTests
             {
                 // He says so at once, and nobody has to wait for him.
                 Assert.NotNull(match.LinesmanSays);
-                Assert.Equal(match.Preview(Foul, Delivery.Plain).IfRight.Heat, Data.Calls.EffectOf(match.Current!.Situation, Foul, match.Heat).Heat - 3);
+                Assert.Equal(match.Preview(Foul, Delivery.Plain).IfRight.Heat, (match.Respected ? -3 : 0) + Data.Calls.EffectOf(match.Current!.Situation, Foul, match.Heat).Heat);
             }
             else
             {

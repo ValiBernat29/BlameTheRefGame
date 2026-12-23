@@ -37,6 +37,27 @@ internal sealed partial class Main : Node3D
     /// <summary>The time left to decide, or null if there is no hurry.</summary>
     public double? TimeLeft { get; private set; }
     public bool TooSlow { get; private set; }
+
+    // Tools somebody has had in their hand before. A new one stops the clock, so there is time to read it.
+    private const string KnownFile = "user://known-tools.txt";
+    private readonly HashSet<string> _known = [];
+    public bool IsNew(Tool tool) => !_known.Contains(tool.Id);
+    public bool NothingRushed { get; private set; }
+
+    private void LearnTools()
+    {
+        if (!AutoPlay.IsWanted && Godot.FileAccess.FileExists(KnownFile)) _known.UnionWith(Godot.FileAccess.GetFileAsString(KnownFile).Split('\n'));
+    }
+
+    private void Remember(IEnumerable<Tool> hand)
+    {
+        var before = _known.Count;
+        _known.UnionWith(hand.Select(t => t.Id));
+        if (_known.Count == before || AutoPlay.IsWanted) return;
+        using var file = Godot.FileAccess.Open(KnownFile, Godot.FileAccess.ModeFlags.Write);
+        file?.StoreString(string.Join('\n', _known));
+    }
+
     /// <summary>The two players the mouse is on before a kick, or -1.</summary>
     public int PointedPair { get; private set; } = -1;
     public CallResult? Result { get; private set; }
@@ -52,6 +73,7 @@ internal sealed partial class Main : Node3D
 
     public override void _Ready()
     {
+        LearnTools();
         Stage = new Stage(_data);
         AddChild(Stage);
         Stage.Shown += Watched;
@@ -133,7 +155,7 @@ internal sealed partial class Main : Node3D
         (Result, Blamed, Kept, BigCall, TooSlow, PointedPair, News) = (null, null, null, false, false, -1, []);
         Raised.Clear();
         Stage.Load(Now, Match.Sight);
-        TimeLeft = null;
+        (TimeLeft, NothingRushed) = (null, Match.Hand.Any(IsNew));
     }
 
     /// <summary>Something has happened, and the rules say how much of it was seen.</summary>
@@ -148,8 +170,24 @@ internal sealed partial class Main : Node3D
     public void CarryOn()
     {
         if (Match.IsOver) { ShowReport(); return; }
+        if (Match.Phase == Phase.HalfTime)
+        {
+            Blow(0.9f);
+            Stage.Load(null, Match.Sight);
+            Go(Step.HalfTime, cut: true);
+            return;
+        }
         Load();
         Begin();
+    }
+
+    /// <summary>Half-time is spent one way, and the second half starts.</summary>
+    public void SpendHalfTime(string id)
+    {
+        Match.SpendHalfTime(id);
+        ShowMeters();
+        Blow(0.9f);
+        CarryOn();
     }
 
     private void Kick()
@@ -164,7 +202,7 @@ internal sealed partial class Main : Node3D
 
     private void Watched()
     {
-        if (Step == Step.Watch) TimeLeft ??= Match.SecondsToDecide;
+        if (Step == Step.Watch && !NothingRushed) TimeLeft ??= Match.SecondsToDecide;
         Go(Step == Step.Watch ? Step.Decide : Step.After);
     }
 
@@ -174,16 +212,6 @@ internal sealed partial class Main : Node3D
         _overlay.Changed(Match.Authority - Authority, Match.Heat - Heat, Match.Nerve - Nerve, Match.Legs - LegsLeft);
         (Authority, Heat, Nerve, LegsLeft) = (Match.Authority, Match.Heat, Match.Nerve, Match.Legs);
         Stage.Heat = Heat;
-    }
-
-    public void Sprint()
-    {
-        if (Step != Step.Run || Match.WhyNotSprint() is not null) return;
-        Match.Sprint();
-        ShowMeters();
-        Witness();
-        Stage.Sprint(Now.Stance);
-        _overlay.Refresh();
     }
 
     public void MindWall(WallMinder minder)
@@ -257,6 +285,7 @@ internal sealed partial class Main : Node3D
     private void Finish(Decision decision, bool bigCall, Func<CallResult> decide)
     {
         var (legs, respected, ignored, seconds) = (Match.Legs, Match.Respected, Match.Ignored, Match.SecondsToDecide);
+        Remember(Match.Hand);
         Now.Decision = decision;
         WasBigCall = bigCall;
         var result = Result = decide();
@@ -269,18 +298,19 @@ internal sealed partial class Main : Node3D
         var flashpoint = _data.Match.Flashpoint;
         var news = new List<string>();
         if (result.Flashpoint) news.Add($"Flashpoint! {Ui.Signed(flashpoint.Authority)} more Authority. Heat settles at {flashpoint.HeatAfter}.");
+        if (Now.Level == SightLevel.Sharp) news.Add($"You saw it clearly and everybody knows it: {Ui.Signed(_data.Sight.SharpAuthority)} Authority");
         if (result.SentOff is { } off) news.Add($"{off.Name} is sent off");
         if (Match.CallsMade == _data.Match.Moments.Count / 2 && !Match.IsOver)
-            news.Add($"Half-time. A sit-down and an orange: Legs {legs} to {Match.Legs}");
+            news.Add($"Half-time. An orange: Legs {legs} to {Match.Legs}");
         if (!Match.IsOver)
         {
             var respect = _data.Match.Respect;
             if (Match.Ignored && !ignored) news.Add($"They've stopped listening. Tools cost {respect.ExtraNerve} more Nerve, and nobody takes a warning");
-            else if (respected && !Match.Respected) news.Add($"You've lost their respect. Your calls stir up {respect.SavesHeat} more Heat");
-            else if (!respected && Match.Respected) news.Add($"They respect you again. Your calls stir up {respect.SavesHeat} less Heat");
+            else if (respected && !Match.Respected) news.Add($"You've lost their respect. Your calls stir up more Heat again");
+            else if (!respected && Match.Respected) news.Add($"They respect you. Your calls stir up {respect.SavesHeat} less Heat");
             if (Match.SecondsToDecide is { } now && (seconds is null || now < seconds)) news.Add($"It's boiling. You get {now} seconds for the next call");
             else if (Match.SecondsToDecide is null && seconds is not null) news.Add("It has calmed down. Take your time again");
-            if (Now.Decision.Restart is Restart.FoulByAttacker or Restart.FoulByDefender && Match.Scene.FreeKick is not null) news.Add("Now they have to take it");
+            if (Now.Decision.Restart is Restart.FoulByAttacker or Restart.FoulByDefender && Match.Phase == Phase.Positioning && Match.Scene.FreeKick is not null) news.Add("Now they have to take it");
         }
         News = news;
 
@@ -388,7 +418,6 @@ internal sealed partial class Main : Node3D
         switch (key.Keycode)
         {
             case Key.Space or Key.Enter: Hurry(); break;
-            case Key.S: Sprint(); break;
             case Key.Tab: _overlay.ToggleTuning(); break;
             case Key.F10: SetFast(GetWindow().ContentScaleMode != Window.ContentScaleModeEnum.Viewport); break;
             case Key.F11: GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;

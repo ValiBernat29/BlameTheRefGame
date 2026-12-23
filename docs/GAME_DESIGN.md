@@ -22,15 +22,17 @@ A roguelike about being a football referee. You climb from park pitches to the b
 | **Authority** | Whole run | Health, and whether they listen. 0 means the match is abandoned |
 | **Heat** | One match | Anger of players and fans, 0 to 100. Makes incidents nastier and leaves less time to decide |
 | **Nerve** | One match | Composure. Pays for tools, a second look and a quiet word before a kick |
-| **Legs** | One match | Stamina, spent to reach better positions and to sprint in open play |
+| **Legs** | One match | Stamina, spent to reach better positions before a kick |
 | **Accuracy** | One match, hidden | Share of correct decisions, revealed at full time |
 | **Strikes** | Whole run | Licence. Start with 3; at 0 the run is lost |
 
 **Values [start]**
-- Authority: 80 by default, set per referee.
-- Heat: starting value set by the fixture. At 100 a flashpoint happens (it all kicks off on the pitch): Authority -25, Heat returns to 50.
+- Authority: starts at 60 of 100, set per referee, so there is room to climb.
+- Heat: starting value set by the fixture. At 100 a flashpoint happens (it all kicks off on the pitch): Authority -15, Heat returns to 50.
 - Nerve: start 5, maximum 10. After each incident gain 1, or 2 if no tools were used.
 - What each level does is in section 14, "What the resources do".
+
+**Calls are a trade.** The crowd is at home. A call against the away side wins Authority and cools the match, one against the home side does the opposite, and a card buys Authority with Heat. Every incident offers a way up and a way down, and the truth is a third pull that agrees with neither.
 
 **Important rule: no leaks.** Authority and Heat react to how *popular* a call is, not to whether it was correct. Correctness stays hidden until full time, unless an effect explicitly plays the replay (Big Calls, *Make an example*).
 
@@ -38,7 +40,7 @@ A roguelike about being a football referee. You climb from park pitches to the b
 
 1. **Team sheets:** two or three scouting notes. Choose one thing to prepare for: set pieces, a troublemaker or the crowd.
 2. **First half:** two small incidents and two big moments.
-3. **Half-time:** choose one: talk to a captain, consult the linesman or rest your legs.
+3. **Half-time:** choose one: talk to the captains (Heat), stand in the tunnel (Authority), or tea and a sit-down (Nerve and Legs).
 4. **Second half:** the same rhythm, with players reacting to first-half calls.
 5. **Final whistle:** accuracy is revealed and the result decides the next path.
 
@@ -85,9 +87,9 @@ If you didn't see it, you can admit that and ask the linesman, who may be wrong.
 |---|---|---|---|
 | Stern lecture | 2 | 2 | The player behaves for the rest of the match, but the crowd gets time to boil |
 | Captain's word | 2 | 2 | He calms his team, and expects a favour later |
-| Quick restart | 1 | 1 | Cuts the Heat from this call, but you can't ask the linesman and the offender holds a grudge |
+| Quick restart | 1 | 1 | Cools the match, but you can't ask the linesman and the offender holds a grudge |
 
-**Worked example [start]:** late tackle by the home captain, angry crowd. Free kick and yellow costs 10 Authority and adds 15 Heat. With a Quick restart, it adds only 5 Heat.
+**Worked example [start]:** late tackle by the home captain, angry crowd. Free kick and yellow costs 6 Authority and adds 14 Heat, before Brenda's own +5 for a card. A Quick restart takes 8 Heat off again.
 
 **Findable by anyone (later):** The stare, Theatrical whistle, Ask the linesman.
 
@@ -268,20 +270,20 @@ Approved to start building with. All of them are **[start]** numbers, to be tune
 
 ### Authority and Heat for each call
 
-Each cell is Authority / Heat. "Goes against" means the side that loses out. Rows add up: a free kick and yellow against an angry home side is (-5 -3 -2) / (+7 +5 +3) = -10 / +15, the worked example in section 5.
+Each cell is Authority / Heat. "Goes against" means the side that loses out. Rows add up: a free kick and yellow against an angry home side is (-6 +1 -1) / (+7 +5 +2) = -6 / +14, the worked example in section 5.
 
 | Decision | Goes against home | Goes against away |
 |---|---|---|
-| Tackle or dive: play on | -6 / +9 | -2 / +4 |
-| Tackle or dive: advantage | -3 / +4 | 0 / +2 |
-| Tackle or dive: free kick, foul by the tackler | -5 / +7 | -1 / +3 |
-| Tackle or dive: free kick, dive | -7 / +10 | -2 / +5 |
-| Shirt pull: play on | -6 / +9 | -2 / +4 |
-| Shirt pull: free kick, foul by the attacker | -5 / +7 | -1 / +3 |
-| Any foul in the box: penalty | -10 / +15 | 0 / +3 |
-| Add for a yellow | -3 / +5 | -2 / +4 |
-| Add for a red | -12 / +18 | -6 / +11 |
-| Add if Heat is 50 or more | -2 / +3 | none |
+| Tackle or dive: play on | -7 / +5 | +2 / -4 |
+| Tackle or dive: advantage | -4 / +3 | +2 / -3 |
+| Tackle or dive: free kick, foul by the tackler | -6 / +7 | +4 / -2 |
+| Tackle or dive: free kick, dive | -7 / +9 | +4 / -1 |
+| Shirt pull: play on | -7 / +5 | +2 / -4 |
+| Shirt pull: free kick, either way | -6 / +7 | +4 / -2 |
+| Any foul in the box: penalty | -9 / +13 | +5 / -3 |
+| Add for a yellow | +1 / +5 | +2 / +3 |
+| Add for a red | -6 / +16 | +3 / +11 |
+| Add if Heat is 50 or more | -1 / +2 | none |
 
 - Brenda's +5 Heat for showing a card is extra.
 - Tackles and dives share rows on purpose. Separate numbers would tell the player which one it was.
@@ -293,15 +295,15 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 
 | Question | Value |
 |---|---|
-| Starting Authority (Brenda) | 85 |
-| Starting Heat | 50 |
-| High Authority | 50 or more |
+| Starting Authority (Brenda) | 60, at most 100 |
+| Starting Heat | 45, so the first call has no clock |
+| High Authority | 60 or more |
 | Accurate | 65% or more |
 | Partly right | The right restart with a card one step out scores half |
 | Legs | 10 per match, +4 at half-time. 1 per 6 m; Brenda pays 1 extra beyond 12 m |
 | View cone | 70 degrees wide, 30 m reach, sharp within 12 m |
 | Counts as seen | At least half the body in view. An incident needs both players and the contact point in view |
-| Smart read | A sharp view cuts the call's Authority cost by 3 |
+| Smart read | A sharp view adds 2 Authority to the call, right or wrong |
 | Stern lecture | The player commits no more fouls; +6 Heat |
 | Captain's word | -12 Heat. The next call against his team costs 4 more Authority and 6 more Heat |
 | Big Call tools | Right: the tools' numbers double. Wrong: they reverse. See the table below |
@@ -312,26 +314,32 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 
 | Resource | Level or price | Effect |
 |---|---|---|
-| Authority | 60 or more | Respected: every call adds 3 less Heat |
+| Authority | 70 or more | Respected: every call adds 3 less Heat |
 | Authority | Below 30 | Ignored: every tool costs 1 more Nerve, and nobody takes a warning |
-| Heat | From 50, 70 and 85 | 20, 14 and 9 seconds to decide. Below 50 there is no clock |
-| Heat | 100 | Flashpoint: Authority -25, Heat back to 50 |
+| Heat | From 50, 70 and 85 | 20, 14 and 9 seconds to decide. Below 50 there is no clock, nor with a tool in hand that the player has never had before |
+| Heat | 100 | Flashpoint: Authority -15, Heat back to 50 |
 | Nerve | 2 | A quiet word with one marked pair before a kick: -6 Heat, and that pair behaves. Once per kick |
 | Nerve | 1 | Look again at something seen but not sharply. Once per incident |
-| Legs | 3 | Sprint in open play, to end up 5 m away |
+| Legs | 1 per 6 m | Stand somewhere else before a corner or free kick |
 
-How much each is worth to the Careful bot, over 5,000 matches:
+At half-time, one of: talk to the captains (-20 Heat), stand in the tunnel (+12 Authority), tea and a sit-down (+4 Nerve, +4 Legs). Everybody gets the usual 4 Legs back as well.
 
-| Careful play | Abandoned | Respected |
-|---|---|---|
-| With everything | 4.7% | 60% |
-| Never sprints | 8.4% | 46% |
-| Never has a quiet word | 7.1% | 55% |
-| Never moves before a kick | 5.2% | 57% |
-| Never looks again | 4.4% | 58% |
-| No tools | 11.6% | 39% |
+What the simulator says, over 5,000 matches each:
 
-Looking again is close to worthless for the bot. Whether it helps a person is something to find out by playing.
+| Way of playing | Abandoned | Respected | Authority at the end |
+|---|---|---|---|
+| Careful, using everything | 0.6% | 74% | 76 |
+| Never has a quiet word | 0.9% | 69% | 74 |
+| Never moves before a kick | 0.4% | 67% | 74 |
+| Never looks again | 0.5% | 69% | 77 |
+| No tools | 3.4% | 41% | 56 |
+| Always right, but no tools, words, moves or second looks | 4.1% | 33% | 49 |
+| Always what the crowd wants | 0% | 3% | 100, and wrong two times in three |
+| Books somebody every time | 1.7% | 9% | 74, and wrong half the time |
+
+57% of the Careful bot's calls raise Authority and 38% lower Heat. Before this change no ordinary call could do either, and Authority started at its maximum.
+
+There was a sprint in open play for one version. It was taken out: it asked for a snap decision before there was anything to decide.
 
 ### Free kicks
 
@@ -348,15 +356,14 @@ Looking again is close to worthless for the bot. Whether it helps a person is so
 |---|---|---|---|
 | Stern lecture | He commits no more fouls; +6 Heat | So does his team's likeliest offender; +6 Heat | He is wound up; +6 Heat |
 | Captain's word | -12 Heat; owes a favour | -24 Heat; owes a favour | +12 Heat; owes a favour |
-| Quick restart | Call adds 10 less Heat; he is wound up | 20 less Heat; he is wound up | 10 more Heat; he is wound up |
-| Whistle blast | Call costs 5 less Authority | 10 less | 5 more |
+| Quick restart | -8 Heat; he is wound up | -16 Heat; he is wound up | +8 Heat; he is wound up |
+| Whistle blast | +6 Authority | +12 | -6 |
 | Make an example (red only) | -30 Heat if right, +30 if wrong | -60 Heat | +30 Heat |
 | Take the register (any card) | 2 more tools for the next incident | 4 more | 2 fewer |
 | I saw that | His next card gives +4 Nerve | +8 | -4 |
 | Zero tolerance | Cards add no Heat for the 3 incidents after this one | 6 incidents | Cards add double Heat for 3 |
 | Whole class stays behind | -4 Heat per card shown, up to 5 cards | -8 | +4 |
 
-- Whistle blast and Quick restart can cut a cost to 0, never below.
 - **Wound up** (the grudge): for the rest of the match he is twice as likely to be at fault. A lectured player can't be wound up.
 - A Big Call's Authority and Heat come on top of what the call normally costs. It is right only if the restart and the card are both exactly right.
 - After a right Big Call, the next call costs no Authority ("players stop arguing").
@@ -372,4 +379,4 @@ Looking again is close to worthless for the bot. Whether it helps a person is so
 - The linesman can be asked about any incident. His +3 Heat is added to the call.
 - A sharp view is shown twice and slowly, an ordinary view once at full speed, and an unseen incident not at all.
 - Trouble that a warning stops happens somewhere else instead.
-- Not in Test A yet: choosing what to prepare from the team sheet, and the other half-time choices.
+- Not in Test A yet: choosing what to prepare from the team sheet.

@@ -41,12 +41,13 @@ internal sealed partial class Overlay(Main main) : Control
         switch (main.Step)
         {
             case Step.Title: DealTitle(); break;
-            case Step.Run when !main.Match.Sprinted:
-                Fan(Size.X / 2, [Deal("Sprint", "SPRINT\n(S)", Yellow, main.Sprint, $"{main.Data.Match.Legs.Sprint} Legs. Get right on top of it", main.Match.WhyNotSprint())]);
-                break;
             case Step.Stand when main.Match.Scene.FreeKick is { } kick: DealWall(kick.Minder); break;
             case Step.Decide: DealTools(); DealCalls(); break;
-            case Step.After: Fan(Size.X / 2, [Deal("Next", main.Match.IsOver ? "FULL\nTIME" : "CARRY\nON", Yellow, main.CarryOn)]); break;
+            case Step.After:
+                if (!main.Match.IsOver) DealNextHand();
+                Fan(Size.X / 2, [Deal("Next", main.Match.IsOver ? "FULL\nTIME" : main.Match.Phase == Phase.HalfTime ? "HALF\nTIME" : "CARRY\nON", Yellow, main.CarryOn)]);
+                break;
+            case Step.HalfTime: DealHalfTime(); break;
             case Step.Report: DealReport(); break;
             case Step.Truth: Fan(Size.X / 2, [Deal("Report", "BACK TO\nTHE REPORT", Yellow, main.BackToReport)]); break;
         }
@@ -70,8 +71,8 @@ internal sealed partial class Overlay(Main main) : Control
             card.AddThemeStyleboxOverride(state, box);
         }
         AddChild(card);
-        var lines = name.StartsWith("Tool") || text.Split('\n').Max(l => WidthOf(l, 22)) > CardWidth - 14 ? 17 : 22;
-        var title = Ui.Pen(text, lines, colour == Ink ? Yellow : ink, HorizontalAlignment.Center).At(card, 0, text.Count(c => c == '\n') > 1 || name.StartsWith("Tool") ? 24 : 10, CardWidth, 66);
+        var lines = name.StartsWith("Tool") || name.StartsWith("Hand") || text.Split('\n').Max(l => WidthOf(l, 22)) > CardWidth - 14 ? 17 : 22;
+        var title = Ui.Pen(text, lines, colour == Ink ? Yellow : ink, HorizontalAlignment.Center).At(card, 0, text.Count(c => c == '\n') > 1 || name.StartsWith("Tool") || name.StartsWith("Hand") ? 24 : 10, CardWidth, 66);
         title.VerticalAlignment = VerticalAlignment.Center;
         Ui.Text(whyNot ?? note, 13, ink, wrap: true, align: HorizontalAlignment.Center).At(card, 7, 88, CardWidth - 14, CardHeight - 94);
         card.Pressed += () => Callable.From(action).CallDeferred();
@@ -97,6 +98,62 @@ internal sealed partial class Overlay(Main main) : Control
             card.MouseExited += () => { card.ZIndex = 0; Move(place); };
             void Move(Vector2 to) => card.CreateTween().SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out).TweenProperty(card, "position", to, 0.15);
         }
+    }
+
+    /// <summary>A gain in big letters with the small print under it.</summary>
+    private void Explain(Button card, string gain, string small, Color ink)
+    {
+        var size = 20;
+        while (WidthOf(gain, size) > CardWidth - 16) size--;
+        Ui.Pen(gain, size, ink, HorizontalAlignment.Center).At(card, 0, 84, CardWidth, 28);
+        Ui.Text(small, 14, ink, wrap: true, align: HorizontalAlignment.Center).At(card, 7, 114, CardWidth - 14, CardHeight - 118);
+    }
+
+    private void MarkNew(Button card)
+    {
+        var tag = Ui.Sheet(Red, Ink).At(card, CardWidth - 50, 5, 46, 23);
+        Ui.Pen("NEW", 14, Paper, HorizontalAlignment.Center).At(tag, 0, 0, 46, 22);
+    }
+
+    /// <summary>The tools for the next incident, to read while nothing is happening.</summary>
+    private void DealNextHand()
+    {
+        var hand = main.Match.Hand;
+        var cards = new List<Button>();
+        for (var i = 0; i < hand.Count; i++)
+        {
+            var card = Deal($"Hand{i}", TwoLines(hand[i].Name), Paper, () => { });
+            var (gain, small) = Words.Tool(hand[i]);
+            Explain(card, gain, small, Ink);
+            Price(card, hand[i], Yellow);
+            if (main.IsNew(hand[i])) MarkNew(card);
+            cards.Add(card);
+        }
+        FanHand(cards);
+    }
+
+    private void Price(Button card, Tool tool, Color colour)
+    {
+        var nerve = Ui.Pen(main.Match.CostOf(tool).ToString(), 18, Ink, HorizontalAlignment.Center).At(card, 8, 6, 24, 24);
+        nerve.AddThemeStyleboxOverride("normal", Ui.Box(colour, Ink, 2, 12));
+    }
+
+    private void FanHand(List<Button> cards, Func<int, bool>? raised = null) =>
+        Fan(cards.Count > 3 ? 262 : 216, cards, Mathf.Min(130, 358f / Mathf.Max(1, cards.Count - 1)), raised);
+
+    private void DealHalfTime()
+    {
+        var sheet = Sheet(Size.X / 2 - 260, 150, 520, 176, -0.8f);
+        Ui.Pen("HALF-TIME", 40, Ink, HorizontalAlignment.Center).At(sheet, 0, 10, 520, 56);
+        Ui.Text("Fifteen minutes, and the kettle takes twelve. There is time for one thing. No hurry.", 17, Ink, wrap: true, align: HorizontalAlignment.Center).At(sheet, 40, 78, 440, 80);
+        Fan(Size.X / 2, main.Data.Match.HalfTime.Select(talk =>
+        {
+            var gains = new[] { (talk.Heat, "HEAT"), (talk.Authority, "AUTHORITY"), (talk.Nerve, "NERVE"), (talk.Legs, "LEGS") }.Where(g => g.Item1 != 0).Select(g => $"{Ui.Signed(g.Item1)} {g.Item2}").ToList();
+            var (title, small) = Words.HalfTime(talk.Id);
+            var card = Deal(talk.Id, title, Yellow, () => main.SpendHalfTime(talk.Id));
+            Explain(card, gains[0], (gains.Count > 1 ? string.Join(", ", gains.Skip(1)) + ". " : "") + small, Ink);
+            return card;
+        }).ToList(), 150);
     }
 
     private void DealWall(WallMinder minder)
@@ -126,9 +183,13 @@ internal sealed partial class Overlay(Main main) : Control
             var up = main.BigCall || main.Raised.Contains(i);
             var others = main.Raised.Where(r => r != index).Sum(r => main.Match.CostOf(hand[r]));
             var whyNot = main.BigCall || up || others + main.Match.CostOf(tool) <= main.Match.Nerve ? null : "You don't have the Nerve.";
-            var card = Deal($"Tool{i}", TwoLines(tool.Name), up ? Yellow : Paper, () => { if (!main.BigCall) main.ToggleTool(index); }, Words.Tool(tool.Id), whyNot);
-            var nerve = Ui.Pen(main.Match.CostOf(tool).ToString(), 18, Ink, HorizontalAlignment.Center).At(card, 8, 6, 24, 24);
-            nerve.AddThemeStyleboxOverride("normal", Ui.Box(up ? Paper : Yellow, Ink, 2, 12));
+            var card = Deal($"Tool{i}", TwoLines(tool.Name), up ? Yellow : Paper, () => { if (!main.BigCall) main.ToggleTool(index); });
+            card.Disabled = whyNot is not null;
+            if (whyNot is not null) card.Modulate = new(0.62f, 0.6f, 0.72f); // Still readable.
+            var (gain, small) = Words.Tool(tool);
+            Explain(card, gain, whyNot ?? small, Ink);
+            Price(card, tool, up ? Paper : Yellow);
+            if (main.IsNew(tool)) MarkNew(card);
             if (!main.BigCall && !up)
             {
                 var kept = main.Kept == i;
@@ -140,7 +201,7 @@ internal sealed partial class Overlay(Main main) : Control
             }
             cards.Add(card);
         }
-        Fan(hand.Count > 3 ? 262 : 216, cards, Mathf.Min(130, 358f / Mathf.Max(1, hand.Count - 1)), i => main.BigCall || main.Raised.Contains(i));
+        FanHand(cards, i => main.BigCall || main.Raised.Contains(i));
 
         var all = new Delivery(hand.Select(t => t.Id).ToList(), BigCall: true);
         var problem = main.BigCall ? null : main.Match.WhyNot(new(Restart.FoulByDefender, Card.Red), all);
@@ -179,10 +240,21 @@ internal sealed partial class Overlay(Main main) : Control
     {
         if (main.Match.WhyNot(decision, main.Delivery) is { } reason) return Deal(name, text, colour, () => { }, whyNot: reason);
         var (right, wrong) = main.Match.Preview(decision, main.Delivery);
-        string Cost(Effect e) => $"Authority {Ui.Signed(e.Authority)}\nHeat {Ui.Signed(e.Heat)}";
-        var note = right == wrong ? Cost(right) + (main.Match.Heat + right.Heat >= main.Data.Match.Flashpoint.AtHeat ? "\nIT BOILS OVER" : "")
-            : $"RIGHT: Auth {Ui.Signed(right.Authority)}\nHeat {Ui.Signed(right.Heat)}\nWRONG: Auth {Ui.Signed(wrong.Authority)}\nHeat {Ui.Signed(wrong.Heat)}";
-        return Deal(name, text, colour, () => main.Decide(decision), note, effect: right == wrong ? right : null);
+        if (right != wrong)
+            return Deal(name, text, colour, () => main.Decide(decision), $"RIGHT: Auth {Ui.Signed(right.Authority)}\nHeat {Ui.Signed(right.Heat)}\nWRONG: Auth {Ui.Signed(wrong.Authority)}\nHeat {Ui.Signed(wrong.Heat)}");
+        var card = Deal(name, text, colour, () => main.Decide(decision), effect: right);
+        var tag = Ui.Sheet(Paper, Ink).At(card, 7, 88, CardWidth - 14, 68);
+        Line("AUTHORITY", right.Authority, right.Authority > 0, 5);
+        Line("HEAT", right.Heat, right.Heat < 0, 35);
+        if (main.Match.Heat + right.Heat >= main.Data.Match.Flashpoint.AtHeat) Ui.Pen("IT BOILS OVER", 14, colour == Red ? Paper : Ink, HorizontalAlignment.Center).At(card, 0, 162, CardWidth, 24);
+        return card;
+
+        void Line(string what, int amount, bool good, float y)
+        {
+            var ink = amount == 0 ? Ink : good ? new Color("#12665f") : Red;
+            Ui.Pen(what, 12, Ink).At(tag, 7, y + 4, 80, 20);
+            Ui.Pen(Ui.Signed(amount), 19, ink, HorizontalAlignment.Right).At(tag, 60, y - 1, CardWidth - 14 - 67, 26);
+        }
     }
 
     // ---------------------------------------------------------------- Pages of paper
@@ -201,12 +273,13 @@ internal sealed partial class Overlay(Main main) : Control
         {
             var how = Sheet(Size.X - 510, 26, 480, 522, 0.8f);
             Ui.Pen("HOW IT WORKS", 24, Ink).At(how, 24, 14, 420, 34);
-            var (m, brenda) = (main.Data.Match, main.Data.Referee);
-            Ui.Text($"{m.Moments.Count} incidents. Click whoever is to blame, then pick a card. Give a free kick and they have to take it. You find out whether you were right at full time.\n\n"
-                + $"AUTHORITY is whether they listen. From {m.Respect.From}, your calls add {m.Respect.SavesHeat} less Heat. Below {m.Respect.IgnoredBelow}, tools cost more and nobody takes a warning. At 0 it's over.\n\n"
-                + $"HEAT is how long you get. From {m.Clock[0].FromHeat} there is a clock on every call: {string.Join(", then ", m.Clock.Select(c => c.Seconds))} seconds. At {m.Flashpoint.AtHeat} it all kicks off: {Ui.Signed(m.Flashpoint.Authority)} Authority.\n\n"
-                + "NERVE is your composure. It buys tools, a second look, a quiet word before a kick, and one BIG CALL a match.\n\n"
-                + "LEGS are where you can be. Sprint in open play, or cross the box before a kick. The more you run, the further away you end up.", 14, Ink, wrap: true).At(how, 24, 54, 432, 440);
+            var m = main.Data.Match;
+            Ui.Text($"{m.Moments.Count} incidents. Click whoever is to blame, then pick a card. You find out whether you were right at full time.\n\n"
+                + "THE CROWD IS AT HOME, IN RED. A call against blue wins you Authority and cools things down. A call against red does the opposite. The truth doesn't care either way.\n\n"
+                + "A CARD shows you mean it: a little more Authority, and more Heat.\n\n"
+                + $"AUTHORITY: at 0 it's over. From {m.Respect.From} they respect you, and every call adds less Heat. A clear view of an incident adds {main.Data.Sight.SharpAuthority}.\n\n"
+                + $"HEAT: from {m.Clock[0].FromHeat} there is a clock on your calls. At {m.Flashpoint.AtHeat} it all kicks off: {Ui.Signed(m.Flashpoint.Authority)} Authority.\n\n"
+                + "NERVE buys tools, a second look, and a quiet word before a kick. LEGS get you across the box.", 14, Ink, wrap: true).At(how, 24, 54, 432, 440);
         }
         else
             foreach (var (side, i) in new[] { (Side.Home, 0), (Side.Away, 1) })
@@ -299,7 +372,7 @@ internal sealed partial class Overlay(Main main) : Control
             case Step.Title: DrawTitle(); break;
             case Step.Run:
                 Headline(main.Now.Incident!.Situation.InBox ? "Trouble in the box" : "Open play");
-                Below(main.Match.Sprinted ? "Sprinting: a view from right on top of it" : $"You'll only get within {main.Now.Stance.Position.Length:0} metres", 1, main.Match.Sprinted ? Yellow : Paper);
+                if (main.LegsLeft <= 4) Below("Tired legs. You're watching this one from further away", 1);
                 break;
             case Step.Stand or Step.Aim: DrawChoosing(); break;
             case Step.Kick or Step.Watch: DrawWatching(); break;
@@ -308,6 +381,7 @@ internal sealed partial class Overlay(Main main) : Control
             case Step.Card or Step.After: DrawReaction(); break;
             case Step.Truth: DrawTruth(); break;
         }
+        if (main.Step == Step.After && _cards.Any(c => c.Name == "Hand0")) Scrap("Your next hand. No hurry", new(216, Size.Y - 236), 16, Yellow);
         if (Stage.Impact is { } hit) DrawBurst(Stage.Pixel(hit.At), hit.Age);
     }
 
@@ -342,7 +416,7 @@ internal sealed partial class Overlay(Main main) : Control
         var considering = deciding ? Considering : null;
         var respect = settings.Respect;
         var listening = main.Authority >= respect.From ? $"respected: {Ui.Signed(-respect.SavesHeat)} Heat a call" : main.Authority < respect.IgnoredBelow ? $"ignored: tools +{respect.ExtraNerve} Nerve" : "they're testing you";
-        DrawBar("AUTHORITY", listening, 26, main.Authority, main.Data.Referee.Authority, considering?.Authority ?? 0, Paper, main.Authority < respect.IgnoredBelow, [respect.IgnoredBelow, respect.From], false);
+        DrawBar("AUTHORITY", listening, 26, main.Authority, main.Data.Referee.MaxAuthority, considering?.Authority ?? 0, Paper, main.Authority < respect.IgnoredBelow, [respect.IgnoredBelow, respect.From], false);
         var seconds = match.SecondsAt(main.Heat);
         DrawBar("HEAT", main.Heat >= settings.Flashpoint.AtHeat ? "it's all kicking off" : seconds is null ? "calm: take your time" : $"{seconds} seconds a call", 68, main.Heat, settings.Flashpoint.AtHeat, considering?.Heat ?? 0,
             seconds is null ? Palette.Green : seconds < settings.Clock[0].Seconds ? Red : Palette.Orange, seconds < settings.Clock[0].Seconds, settings.Clock.Select(c => c.FromHeat), true);
@@ -392,6 +466,11 @@ internal sealed partial class Overlay(Main main) : Control
     /// <summary>The time left, big enough to worry about.</summary>
     private void DrawClock()
     {
+        if (main.NothingRushed && main.Match.SecondsToDecide is not null)
+        {
+            Scrap("New card: no clock", new(Size.X - 110, 100), 15, Palette.Green);
+            return;
+        }
         if (main.TimeLeft is not { } left || main.Match.SecondsAt(main.Heat) is not { } whole) return;
         var (at, hurry) = (new Vector2(Size.X - 74, 136), left < 5.5);
         var radius = 40 + (hurry ? 5 * Mathf.Exp(-(float)(Math.Ceiling(left) - left) * 5) : 0);
@@ -475,6 +554,12 @@ internal sealed partial class Overlay(Main main) : Control
             if (state.Mood == Mood.WoundUp) notes.Add("wound up");
             var at = Stage.Pixel(head) - new Vector2(0, picked ? 40 : 26);
             Scrap(player.Name + (notes.Count > 0 ? $" ({string.Join(", ", notes)})" : ""), at, picked ? 22 : 17, picked ? Yellow : Palette.Kit(player.Side), restart == Restart.FoulByAttacker ? -0.04f : 0.04f);
+            if (main.Blamed is null)
+            {
+                // What the bare call would do, so that it is a choice and not a surprise.
+                var effect = main.Match.Preview(new(restart), new([])).IfRight;
+                Scrap($"Authority {Ui.Signed(effect.Authority)}, Heat {Ui.Signed(effect.Heat)}", at - new Vector2(0, picked ? 36 : 29), 13, effect.Authority > 0 ? Palette.Green : Paper, restart == Restart.FoulByAttacker ? -0.04f : 0.04f);
+            }
         }
         if (Stage.Runner is { } runner && !Stage.Behind(runner.Head)) Scrap($"{runner.Name} is clear!", Stage.Pixel(runner.Head) - new Vector2(0, 20), 14);
         var spot = incident.Situation.InBox ? "Penalty" : "Free kick";
