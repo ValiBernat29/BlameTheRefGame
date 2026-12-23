@@ -19,17 +19,18 @@ A roguelike about being a football referee. You climb from park pitches to the b
 
 | Resource | Lasts | Purpose |
 |---|---|---|
-| **Authority** | Whole run | Health. 0 means the match is abandoned |
-| **Heat** | One match | Anger of players and fans, 0 to 100. Makes incidents nastier |
-| **Nerve** | One match | Pays for tools |
-| **Legs** | One match | Stamina, spent to reach better positions |
+| **Authority** | Whole run | Health, and whether they listen. 0 means the match is abandoned |
+| **Heat** | One match | Anger of players and fans, 0 to 100. Makes incidents nastier and leaves less time to decide |
+| **Nerve** | One match | Composure. Pays for tools, a second look and a quiet word before a kick |
+| **Legs** | One match | Stamina, spent to reach better positions and to sprint in open play |
 | **Accuracy** | One match, hidden | Share of correct decisions, revealed at full time |
 | **Strikes** | Whole run | Licence. Start with 3; at 0 the run is lost |
 
 **Values [start]**
 - Authority: 80 by default, set per referee.
-- Heat: starting value set by the fixture. At 100 a flashpoint happens (brawl, pitch invasion): Authority -25, Heat returns to 50.
-- Nerve: start 5, maximum 10. After each incident gain 1, or 3 if no tools were used.
+- Heat: starting value set by the fixture. At 100 a flashpoint happens (it all kicks off on the pitch): Authority -25, Heat returns to 50.
+- Nerve: start 5, maximum 10. After each incident gain 1, or 2 if no tools were used.
+- What each level does is in section 14, "What the resources do".
 
 **Important rule: no leaks.** Authority and Heat react to how *popular* a call is, not to whether it was correct. Correctness stays hidden until full time, unless an effect explicitly plays the replay (Big Calls, *Make an example*).
 
@@ -292,7 +293,8 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 
 | Question | Value |
 |---|---|
-| Starting Heat | 40 |
+| Starting Authority (Brenda) | 85 |
+| Starting Heat | 50 |
 | High Authority | 50 or more |
 | Accurate | 65% or more |
 | Partly right | The right restart with a card one step out scores half |
@@ -304,7 +306,39 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 | Captain's word | -12 Heat. The next call against his team costs 4 more Authority and 6 more Heat |
 | Big Call tools | Right: the tools' numbers double. Wrong: they reverse. See the table below |
 | Ask the linesman | Free in Test A, right 75% of the time, +3 Heat |
-| Time runs out | Counts as play on, +5 Heat. The timer is off at first |
+| Time runs out | Counts as play on, +5 Heat. No tools |
+
+### What the resources do
+
+| Resource | Level or price | Effect |
+|---|---|---|
+| Authority | 60 or more | Respected: every call adds 3 less Heat |
+| Authority | Below 30 | Ignored: every tool costs 1 more Nerve, and nobody takes a warning |
+| Heat | From 50, 70 and 85 | 20, 14 and 9 seconds to decide. Below 50 there is no clock |
+| Heat | 100 | Flashpoint: Authority -25, Heat back to 50 |
+| Nerve | 2 | A quiet word with one marked pair before a kick: -6 Heat, and that pair behaves. Once per kick |
+| Nerve | 1 | Look again at something seen but not sharply. Once per incident |
+| Legs | 3 | Sprint in open play, to end up 5 m away |
+
+How much each is worth to the Careful bot, over 5,000 matches:
+
+| Careful play | Abandoned | Respected |
+|---|---|---|
+| With everything | 4.7% | 60% |
+| Never sprints | 8.4% | 46% |
+| Never has a quiet word | 7.1% | 55% |
+| Never moves before a kick | 5.2% | 57% |
+| Never looks again | 4.4% | 58% |
+| No tools | 11.6% | 39% |
+
+Looking again is close to worthless for the bot. Whether it helps a person is something to find out by playing.
+
+### Free kicks
+
+- A free kick given in open play outside the box has to be taken: it replaces the next corner, for the team that won it.
+- **You mind the wall:** -5 Heat, the wall stands at 9.15 m and trouble in it moves elsewhere 67% of the time. You start beside it, a long way from the box.
+- **The linesman minds the wall:** you start by the box. The wall creeps up to 7.2 m. He tells you what he saw in the wall without being asked and at no cost, but he can't help with the box.
+- In the wall there is only shirt pulling, and it is a free kick. In the box it is a penalty.
 
 ### Tools and Big Calls
 
@@ -337,4 +371,5 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 - At a corner, two of the four marked pairs show a sign. Trouble is 3 times likelier at a pair with a sign, and 2 times likelier where the attacking team likes to aim (in its scouting note).
 - The linesman can be asked about any incident. His +3 Heat is added to the call.
 - A sharp view is shown twice and slowly, an ordinary view once at full speed, and an unseen incident not at all.
-- Not in Test A yet: warning players before a corner, choosing what to prepare from the team sheet, and the other half-time choices.
+- Trouble that a warning stops happens somewhere else instead.
+- Not in Test A yet: choosing what to prepare from the team sheet, and the other half-time choices.

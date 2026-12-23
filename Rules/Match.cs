@@ -30,6 +30,42 @@ public sealed record LegsSettings
     public required int Start { get; init; }
     public required int AtHalfTime { get; init; }
     public required double MetresPerLeg { get; init; }
+    /// <summary>What a sprint in open play costs, and how close it gets the referee, in metres.</summary>
+    public required int Sprint { get; init; }
+    public required double SprintTo { get; init; }
+}
+
+/// <summary>What Authority is good for: whether the players listen.</summary>
+public sealed record RespectSettings
+{
+    /// <summary>With at least this much, every call adds less Heat.</summary>
+    public required int From { get; init; }
+    public required int SavesHeat { get; init; }
+    /// <summary>With less than this, every tool costs more Nerve and nobody takes a warning.</summary>
+    public required int IgnoredBelow { get; init; }
+    public required int ExtraNerve { get; init; }
+}
+
+/// <summary>The time to decide once Heat has reached some level.</summary>
+public sealed record ClockSetting
+{
+    public required int FromHeat { get; init; }
+    public required int Seconds { get; init; }
+}
+
+/// <summary>A word with two players before the kick.</summary>
+public sealed record WordSettings
+{
+    public required int Nerve { get; init; }
+    public required int Heat { get; init; }
+}
+
+/// <summary>What it is worth to mind the wall yourself.</summary>
+public sealed record WallSettings
+{
+    public required int Heat { get; init; }
+    /// <summary>How often trouble in the wall is put off by the referee standing there.</summary>
+    public required double BehavesPercent { get; init; }
 }
 
 public sealed record LinesmanSettings
@@ -50,6 +86,14 @@ public sealed record MatchSettings
     public required BigCallSettings BigCall { get; init; }
     public required LegsSettings Legs { get; init; }
     public required LinesmanSettings Linesman { get; init; }
+    public required RespectSettings Respect { get; init; }
+    /// <summary>From cool to hot. Below the first there is no clock.</summary>
+    public required IReadOnlyList<ClockSetting> Clock { get; init; }
+    /// <summary>The extra cost of not deciding in time, on top of playing on.</summary>
+    public required Effect TooSlow { get; init; }
+    public required int LookAgainNerve { get; init; }
+    public required WordSettings Word { get; init; }
+    public required WallSettings Wall { get; init; }
     public required Ratings Ratings { get; init; }
     /// <summary>How many times likelier a wound-up player is to be at fault.</summary>
     public required double WindUpFactor { get; init; }
@@ -69,7 +113,7 @@ public sealed record CallResult(
 
 public enum Phase
 {
-    /// <summary>A corner is about to be taken: choose where to stand.</summary>
+    /// <summary>A corner or free kick is about to be taken: choose where to stand.</summary>
     Positioning,
     /// <summary>Something happened: make a call.</summary>
     Deciding,
@@ -91,6 +135,8 @@ public sealed class Match
     private int _bigCallsMade;
     private int _quietCalls;
     private int _cardsWithoutHeat; // Below 0: cards add double Heat.
+    private bool _askedLinesman;
+    private (Incident Incident, Decision Decision)? _last;
 
     /// <summary>The same seed and the same choices always replay the same match.</summary>
     /// <param name="tools">The tools to play with, or null for the referee's starting set.</param>
@@ -136,6 +182,26 @@ public sealed class Match
     /// <summary>What the linesman thinks, once asked. He may be wrong.</summary>
     public Decision? LinesmanSays { get; private set; }
 
+    /// <summary>The pair that has been spoken to before this kick, or null.</summary>
+    public int? Warned { get; private set; }
+
+    /// <summary>Whether the referee has gone over this incident again.</summary>
+    public bool LookedAgain { get; private set; }
+
+    /// <summary>Whether the referee has sprinted to this incident.</summary>
+    public bool Sprinted { get; private set; }
+
+    /// <summary>With high Authority, calls add less Heat.</summary>
+    public bool Respected => Authority >= _data.Match.Respect.From;
+
+    /// <summary>With low Authority, tools cost more and nobody takes a warning.</summary>
+    public bool Ignored => Authority < _data.Match.Respect.IgnoredBelow;
+
+    /// <summary>The time there is to decide, or null if nobody is in a hurry. Hotter matches give less.</summary>
+    public int? SecondsToDecide => SecondsAt(Heat);
+
+    public int? SecondsAt(int heat) => _data.Match.Clock.LastOrDefault(c => heat >= c.FromHeat)?.Seconds;
+
     /// <summary>The incident waiting for a call. Null while choosing where to stand, and once the match is over.</summary>
     public Incident? Current => Phase == Phase.Deciding ? _incident : null;
 
@@ -159,6 +225,17 @@ public sealed class Match
         return (int)(metres / _data.Match.Legs.MetresPerLeg) + (metres > _data.Referee.ExtraLegBeyond ? 1 : 0);
     }
 
+    /// <summary>How far the referee can still go before a kick, in metres.</summary>
+    public double Reach
+    {
+        get
+        {
+            // Beyond some distance the last Leg goes on the extra cost.
+            var (perLeg, extraBeyond) = (_data.Match.Legs.MetresPerLeg, _data.Referee.ExtraLegBeyond);
+            return Math.Max(Math.Min(extraBeyond, perLeg * (Legs + 1)), perLeg * Legs);
+        }
+    }
+
     /// <summary>Why the referee can't stand somewhere, or null if they can.</summary>
     public string? WhyNotStandAt(Spot spot)
     {
@@ -168,13 +245,115 @@ public sealed class Match
         return LegsTo(spot) > Legs ? "You don't have the Legs." : null;
     }
 
-    /// <summary>Takes up a position for a corner. The corner is then taken and something happens.</summary>
+    /// <summary>Puts the referee or the linesman in charge of the wall. Can be changed until the referee takes up a position.</summary>
+    public void MindWall(WallMinder minder)
+    {
+        if (Phase != Phase.Positioning || Scene.FreeKick is null) throw new InvalidOperationException("There is no wall to mind.");
+        Scene = _data.Scenes.MindWall(Scene, minder);
+    }
+
+    /// <summary>Why a pair can't be warned, or null if they can.</summary>
+    public string? WhyNotWarn(int pair)
+    {
+        if (Phase != Phase.Positioning || pair < 0 || pair >= Scene.Pairs.Count) return "There is nobody to talk to.";
+        if (Warned is not null) return "One word before each kick is plenty.";
+        if (Ignored) return "Nobody is listening to you any more.";
+        return _data.Match.Word.Nerve > Nerve ? "You don't have the Nerve." : null;
+    }
+
+    /// <summary>Has a word with two players before the kick. If they were going to be trouble, it will be somebody else.</summary>
+    public void Warn(int pair)
+    {
+        if (WhyNotWarn(pair) is { } reason) throw new ArgumentException(reason, nameof(pair));
+        Warned = pair;
+        Nerve -= _data.Match.Word.Nerve;
+        Heat = Math.Max(0, Heat + _data.Match.Word.Heat);
+    }
+
+    /// <summary>Why the referee can't sprint, or null if they can.</summary>
+    public string? WhyNotSprint()
+    {
+        if (Phase != Phase.Deciding || Scene.IsSetPiece || Sprinted || LinesmanSays is not null || LookedAgain) return "It's too late to run.";
+        return _data.Match.Legs.Sprint > Legs ? "You don't have the Legs." : null;
+    }
+
+    /// <summary>Runs right up to an incident in open play, before it happens, and picks the side with the best view.</summary>
+    public SightLevel Sprint()
+    {
+        if (WhyNotSprint() is { } reason) throw new InvalidOperationException(reason);
+        Legs -= _data.Match.Legs.Sprint;
+        Sprinted = true;
+        var from = Stance!.Position;
+        var angle = Math.Atan2(from.Y, from.X);
+        var best = Enumerable.Range(0, 13).Select(i => (i + 1) / 2 * (i % 2 == 0 ? 1 : -1) * Math.PI / 18) // The shortest way round first.
+            .Select(turn => new Stance(Spot.FromAngle(angle + turn) * _data.Match.Legs.SprintTo, new(0, 0)))
+            .MaxBy(stance => LevelFrom(stance))!;
+        WatchFrom(best);
+        return SightLevel;
+    }
+
+    /// <summary>Why the referee can't go over the incident again, or null if they can.</summary>
+    public string? WhyNotLookAgain()
+    {
+        if (Phase != Phase.Deciding || LookedAgain || SightLevel != SightLevel.Seen) return "There is nothing more to see.";
+        return _data.Match.LookAgainNerve > Nerve ? "You don't have the Nerve." : null;
+    }
+
+    /// <summary>Goes over an incident that was seen at a distance once more, slowly.</summary>
+    public void LookAgain()
+    {
+        if (WhyNotLookAgain() is { } reason) throw new InvalidOperationException(reason);
+        Nerve -= _data.Match.LookAgainNerve;
+        LookedAgain = true;
+    }
+
+    /// <summary>Takes up a position for a corner or free kick. It is then taken and something happens.</summary>
     public SightLevel StandAt(Stance stance)
     {
         if (WhyNotStandAt(stance.Position) is { } reason) throw new ArgumentException(reason, nameof(stance));
         Legs -= LegsTo(stance.Position);
+        var minding = Scene.FreeKick?.Minder;
+        if (minding == WallMinder.Referee) Heat = Math.Max(0, Heat + _data.Match.Wall.Heat);
+        MoveTrouble();
         WatchFrom(stance);
+        // The linesman was standing right there, so he has an opinion without being asked.
+        if (minding == WallMinder.Linesman && TroubleIn == Zone.Wall) LinesmanSays = OpinionOfLinesman();
         return SightLevel;
+    }
+
+    private Zone? TroubleIn => Scene.PairOf(_incident!.Attacker) is >= 0 and var pair ? Scene.Pairs[pair].Zone : null;
+
+    /// <summary>A word, or the referee's presence at the wall, makes trouble happen somewhere else.</summary>
+    private void MoveTrouble()
+    {
+        var before = Scene.PairOf(_incident!.Attacker);
+        var watched = Scene.FreeKick?.Minder == WallMinder.Referee && _rng.NextDouble() * 100 < _data.Match.Wall.BehavesPercent;
+        bool Behaves(int p) => p == Warned || (watched && Scene.Pairs[p].Zone == Zone.Wall);
+        var after = before;
+        if (before >= 0 && Behaves(before))
+        {
+            var habit = Scene.Moment == Moment.Corner ? _data.Teams.Of(Scene.Attackers).CornerHabit : (Zone?)null;
+            var others = Enumerable.Range(0, Scene.Pairs.Count).Where(p => p != before && !Behaves(p))
+                .Select(p => (Pair: p, Weight: _data.Scenes.WeightOf(Scene.Pairs[p].Zone, Scene.Bodies[Scene.Pairs[p].Attacker].Tell is not null, habit, _incident.Situation.Kind)))
+                .Where(p => p.Weight > 0).ToList();
+            if (others.Count > 0) after = _rng.Pick(others, p => p.Weight).Pair;
+        }
+        if (after != before)
+        {
+            var (attacker, defender) = (Scene.Bodies[Scene.Pairs[after].Attacker].Player, Scene.Bodies[Scene.Pairs[after].Defender].Player);
+            var truth = _data.Incidents.PickTruth(_rng, _incident.Situation.Kind, Heat,
+                _players[IndexOf(attacker)].Mood, _players[IndexOf(defender)].Mood, _data.Match.WindUpFactor);
+            _incident = _incident with { Attacker = attacker, Defender = defender, Truth = truth };
+        }
+        if (TroubleIn is { } zone && Scene.FreeKick is not null)
+            _incident = _incident with { Situation = _incident.Situation with { InBox = zone != Zone.Wall } };
+    }
+
+    /// <summary>Why the linesman can't be asked, or null if he can.</summary>
+    public string? WhyNotAskLinesman()
+    {
+        if (Current is null) return "There is nothing to ask about.";
+        return Scene.FreeKick?.Minder == WallMinder.Linesman && LinesmanSays is null ? "He was watching the wall." : null;
     }
 
     /// <summary>
@@ -182,19 +361,29 @@ public sealed class Match
     /// </summary>
     public Decision AskLinesman()
     {
-        var incident = Current ?? throw new InvalidOperationException("There is nothing to ask about.");
+        if (WhyNotAskLinesman() is { } reason) throw new InvalidOperationException(reason);
         if (LinesmanSays is { } already) return already;
+        _askedLinesman = true;
+        LinesmanSays = OpinionOfLinesman();
+        return LinesmanSays.Value;
+    }
+
+    private Decision OpinionOfLinesman()
+    {
+        var incident = _incident!;
         var isRight = _rng.NextDouble() * 100 < _data.Match.Linesman.RightPercent;
         var mistake = _rng.Pick(_data.Incidents.TruthsFor(incident.Situation.Kind), 
             t => t.Restart == incident.Truth.Restart && t.Card == incident.Truth.Card ? 0 : 1).Truth;
         var opinion = isRight ? incident.Truth : mistake;
-        LinesmanSays = new(opinion.Restart, opinion.Card);
-        return LinesmanSays.Value;
+        return new(opinion.Restart, opinion.Card);
     }
 
     /// <summary>The Nerve a delivery costs.</summary>
     public int CostOf(Delivery delivery) =>
-        delivery.Tools.Sum(id => _data.Tools[id].Nerve) + (delivery.BigCall ? _data.Match.BigCall.ExtraNerve : 0);
+        delivery.Tools.Sum(id => CostOf(_data.Tools[id])) + (delivery.BigCall ? _data.Match.BigCall.ExtraNerve : 0);
+
+    /// <summary>The Nerve one tool costs now.</summary>
+    public int CostOf(Tool tool) => tool.Nerve + (Ignored ? _data.Match.Respect.ExtraNerve : 0);
 
     /// <summary>Why a call can't be delivered this way, or null if it can. The decision itself is never the problem.</summary>
     public string? WhyNot(Decision decision, Delivery delivery)
@@ -204,7 +393,7 @@ public sealed class Match
         {
             var index = unused.FindIndex(t => t.Id == id);
             if (index < 0) return $"{id} is not in your hand.";
-            if (LinesmanSays is not null && unused[index].RulesOutLinesman) return "You have already asked the linesman.";
+            if (_askedLinesman && unused[index].RulesOutLinesman) return "You have already asked the linesman.";
             if (!unused[index].CanBePlayedWith(decision.Card)) return $"{unused[index].Name} doesn't go with this call.";
             unused.RemoveAt(index);
         }
@@ -226,9 +415,13 @@ public sealed class Match
     public (Effect IfRight, Effect IfWrong) Preview(Decision decision, Delivery delivery) =>
         (EffectOf(decision, delivery, right: true), EffectOf(decision, delivery, right: false));
 
-    public CallResult Decide(Decision decision, Delivery? delivery = null)
+    public CallResult Decide(Decision decision, Delivery? delivery = null) => Decide(decision, delivery ?? Delivery.Plain, tooSlow: false);
+
+    /// <summary>The clock has run out: play goes on without a decision, and everybody noticed.</summary>
+    public CallResult RunOutOfTime() => Decide(new(Restart.PlayOn), Delivery.Plain, tooSlow: true);
+
+    private CallResult Decide(Decision decision, Delivery delivery, bool tooSlow)
     {
-        delivery ??= Delivery.Plain;
         var incident = Current ?? throw new InvalidOperationException("There is nothing to decide.");
         if (WhyNot(decision, delivery) is { } reason) throw new ArgumentException(reason, nameof(delivery));
 
@@ -239,7 +432,7 @@ public sealed class Match
         var cardShown = decision.Card != Card.None;
         int Total(ToolEffectKind kind) => TotalOf(kind, decision, delivery, right);
 
-        var effect = EffectOf(decision, delivery, right);
+        var effect = EffectOf(decision, delivery, right) + (tooSlow ? _data.Match.TooSlow : default);
         if (cardShown) CardsShown++;
         if (_favoursOwed[against] > 0) _favoursOwed[against]--;
         var boiledOver = ChangeAuthorityAndHeat(effect);
@@ -259,7 +452,8 @@ public sealed class Match
             if (right) _quietCalls = _data.Match.BigCall.QuietCallsWhenRight;
         }
 
-        _calls.Add(new(Scene.Moment, incident, SightLevel, decision, score));
+        _calls.Add(new(Scene.Moment, incident, SightLevel, decision, score, tooSlow));
+        _last = (incident, decision);
         _hand.Refill(delivery.Keep is null ? null : _data.Tools[delivery.Keep], Total(ToolEffectKind.DrawTools));
         Advance();
         var replay = delivery.BigCall || delivery.Tools.Any(id => _data.Tools[id].PlaysReplay);
@@ -291,11 +485,12 @@ public sealed class Match
         callAuthority = -Cut(-callAuthority,
             Total(ToolEffectKind.CutCallAuthority) + (SightLevel == SightLevel.Sharp ? _data.Sight.SharpSavesAuthority : 0));
         callHeat = Cut(callHeat, Total(ToolEffectKind.CutCallHeat));
+        if (Respected) callHeat = Cut(callHeat, _data.Match.Respect.SavesHeat);
 
         // What the delivery adds.
         var effect = new Effect(callAuthority, callHeat
             + Total(ToolEffectKind.Heat) + Total(ToolEffectKind.HeatPerCardShown) + Total(ToolEffectKind.HeatByReplay));
-        if (LinesmanSays is not null) effect += new Effect(0, _data.Match.Linesman.Heat);
+        if (_askedLinesman) effect += new Effect(0, _data.Match.Linesman.Heat);
         if (delivery.BigCall) effect += right ? _data.Match.BigCall.Right : _data.Match.BigCall.Wrong;
         return effect;
     }
@@ -381,10 +576,20 @@ public sealed class Match
     private void WatchFrom(Stance stance)
     {
         Stance = stance;
-        var players = Scene.Bodies.Select(b => b.Player).ToList();
-        SightLevel = Sight.LevelOf(stance, Scene.Spots, players.IndexOf(_incident!.Attacker), players.IndexOf(_incident.Defender));
+        SightLevel = LevelFrom(stance);
         Phase = Phase.Deciding;
     }
+
+    private SightLevel LevelFrom(Stance stance)
+    {
+        var players = Scene.Bodies.Select(b => b.Player).ToList();
+        return Sight.LevelOf(stance, Scene.Spots, players.IndexOf(_incident!.Attacker), players.IndexOf(_incident.Defender));
+    }
+
+    /// <summary>The side a free kick was just given to in open play, if one was. It is taken next, in place of a corner.</summary>
+    private Side? FreeKickFor => _last is ({ Situation: { InBox: false } situation }, { Restart: Restart.FoulByAttacker or Restart.FoulByDefender } decision)
+        && _calls[^1].Moment == Moment.OpenPlay
+        ? situation.GoesAgainst(decision.Restart) == Side.Home ? Side.Away : Side.Home : null;
 
     private void Advance()
     {
@@ -398,11 +603,12 @@ public sealed class Match
             Legs = Math.Min(_data.Match.Legs.Start, Legs + _data.Match.Legs.AtHalfTime);
 
         var moment = moments[CallsMade];
-        LinesmanSays = null;
-        Stance = null;
-        _incident = _nextIncident(new(moment, Heat, Players));
+        var freeKickFor = moment == Moment.Corner ? FreeKickFor : null;
+        if (freeKickFor is not null) moment = Moment.FreeKick;
+        (LinesmanSays, _askedLinesman, Stance, Warned, LookedAgain, Sprinted) = (null, false, null, null, false, false);
+        _incident = _nextIncident(new(moment, Heat, Players, freeKickFor));
         Scene = _data.Scenes.Create(_rng, moment, _incident, _players, _data.Teams, _data.Match.Legs.Start - Legs);
-        if (moment == Moment.Corner) Phase = Phase.Positioning;
+        if (Scene.IsSetPiece) Phase = Phase.Positioning;
         else WatchFrom(new(Scene.RefereeStart, new(0, 0))); // Open play is seen from wherever the referee ended up.
     }
 }

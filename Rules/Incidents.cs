@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace BlameTheRef.Rules;
 
-/// <summary>When an incident happens. Small incidents come from open play, big moments are corners.</summary>
-public enum Moment { OpenPlay, Corner }
+/// <summary>When an incident happens. Small incidents come from open play, big moments are corners and free kicks.</summary>
+public enum Moment { OpenPlay, Corner, FreeKick }
 
 public enum IncidentType { Tackle, Dive, ShirtPull }
 
@@ -24,7 +24,8 @@ public sealed record Incident(Situation Situation, Truth Truth, Player Attacker,
 }
 
 /// <summary>What the next incident depends on. All of it is public.</summary>
-public sealed record IncidentRequest(Moment Moment, int Heat, IReadOnlyList<PlayerState> Players);
+/// <param name="Attackers">The side with the ball, if the last call decided it.</param>
+public sealed record IncidentRequest(Moment Moment, int Heat, IReadOnlyList<PlayerState> Players, Side? Attackers = null);
 
 /// <summary>What each kind of moment can throw up. These odds are public facts, so they never depend on the truth.</summary>
 public sealed record MomentOdds
@@ -92,21 +93,26 @@ public sealed record IncidentTable
         bool Chance(double percent) => rng.NextDouble() * 100 < percent;
 
         var kind = Chance(odds.ShirtPullPercent) ? IncidentKind.ShirtPull : IncidentKind.Challenge;
-        var attackers = Chance(odds.HomeAttacksPercent) ? Side.Home : Side.Away;
+        var rolled = Chance(odds.HomeAttacksPercent) ? Side.Home : Side.Away;
+        var attackers = request.Attackers ?? rolled;
         var attacker = PickPlayer(p => p.Player.Side == attackers);
         var defender = PickPlayer(p => p.Player.Side != attackers);
-        var truth = PickTruth();
+        var truth = PickTruth(rng, kind, request.Heat, attacker.Mood, defender.Mood, windUpFactor);
         var inBox = Chance(odds.InBoxPercent);
         var advantageOn = Chance(odds.AdvantagePercent);
         return new(new(kind, attackers, inBox, advantageOn), truth, attacker.Player, defender.Player);
 
         PlayerState PickPlayer(Func<PlayerState, bool> onThisSide) =>
             rng.Pick(request.Players.Where(onThisSide), p => p.SentOff ? 0 : p.Trouble);
+    }
 
-        Truth PickTruth() => rng.Pick(TruthsFor(kind), t => t.PercentAt(request.Heat) * (t.Restart switch
+    /// <summary>Decides what really happened between two players.</summary>
+    public Truth PickTruth(Rng rng, IncidentKind kind, int heat, Mood attacker, Mood defender, double windUpFactor)
+    {
+        return rng.Pick(TruthsFor(kind), t => t.PercentAt(heat) * (t.Restart switch
         {
-            Restart.FoulByDefender => Weight(defender.Mood),
-            Restart.FoulByAttacker => Weight(attacker.Mood),
+            Restart.FoulByDefender => Weight(defender),
+            Restart.FoulByAttacker => Weight(attacker),
             _ => 1,
         })).Truth;
 

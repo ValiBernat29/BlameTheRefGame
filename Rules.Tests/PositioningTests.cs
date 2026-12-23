@@ -58,6 +58,21 @@ public class PositioningTests
         Assert.Equal(10, match.Legs); // 11, but never above 10.
     }
 
+    [Theory]
+    [InlineData(0, 6)]
+    [InlineData(1, 12)]
+    [InlineData(2, 12)]
+    [InlineData(3, 18)]
+    [InlineData(10, 60)]
+    public void Reach_is_where_the_Legs_run_out(int legs, double metres)
+    {
+        var match = AtCorner(legs: legs);
+        Assert.Equal(metres, match.Reach);
+        Spot At(double distance) => match.Scene.RefereeStart - new Spot(0, distance);
+        Assert.True(match.LegsTo(At(metres - 0.01)) <= legs);
+        Assert.True(match.LegsTo(At(metres + 0.01)) > legs);
+    }
+
     [Fact]
     public void Some_places_are_out_of_reach()
     {

@@ -11,9 +11,9 @@ internal static class Words
         "violent-tackle" => $"{i.Defender.Name} went in studs up on {i.Attacker.Name}'s knee. A red, all day long.",
         "dive" => $"Nobody touched {i.Attacker.Name}. A dive: a yellow.",
         "fair-tussle" => $"{i.Attacker.Name} and {i.Defender.Name}, six of one. Play on.",
-        "held-shirt" => $"{i.Defender.Name} held {i.Attacker.Name}'s shirt. A penalty.",
-        "blatant-hold" => $"{i.Defender.Name} all but undressed {i.Attacker.Name}. A penalty and a yellow.",
-        "attacker-pulls" => $"{i.Attacker.Name} was the one doing the pulling. Free kick out.",
+        "held-shirt" => $"{i.Defender.Name} held {i.Attacker.Name}'s shirt. A {(i.Situation.InBox ? "penalty" : "free kick")}.",
+        "blatant-hold" => $"{i.Defender.Name} all but undressed {i.Attacker.Name}. A {(i.Situation.InBox ? "penalty" : "free kick")} and a yellow.",
+        "attacker-pulls" => $"{i.Attacker.Name} was the one doing the pulling. Free kick the other way.",
         _ => i.Truth.Id,
     };
 

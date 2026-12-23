@@ -12,6 +12,9 @@ internal static class Sounds
         return (Mathf.Sin(t * Mathf.Tau * 2850) + Mathf.Sin(t * Mathf.Tau * 3010)) * 0.16f * rattle * Edge(t, seconds, 0.02f);
     });
 
+    /// <summary>One knock of a clock.</summary>
+    public static AudioStreamWav Tick() => Make(0.06f, (t, _) => Mathf.Sin(t * Mathf.Tau * 900) * 0.5f * Mathf.Exp(-t * 70));
+
     /// <summary>A crowd is mostly noise. This one swells and dies away.</summary>
     public static AudioStreamWav Crowd(float seconds, float anger)
     {

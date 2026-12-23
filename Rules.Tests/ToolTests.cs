@@ -131,7 +131,7 @@ public class ToolTests
     {
         var match = Repeating(HomeTackle(deserved), ["i-saw-that"], nerve: 1);
         Assert.Equal(1, match.Decide(Foul, Play("i-saw-that")).Nerve); // Costs 1, gains 1.
-        Assert.Equal(10, match.Decide(Book).Nerve); // 3 without tools, 2 for the card, 4 for the warning.
+        Assert.Equal(9, match.Decide(Book).Nerve); // 2 without tools, 2 for the card, 4 for the warning.
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public class ToolTests
         var incidents = new Queue<Incident>([HomeTackle(Card.None), AwayTackle(Card.None)]);
         var match = new Match(With(nerve: 1), 1, ["i-saw-that"], _ => incidents.Count > 0 ? incidents.Dequeue() : HomeTackle(Card.None));
         match.Decide(Foul, Play("i-saw-that"));
-        Assert.Equal(6, match.Decide(Book).Nerve);
+        Assert.Equal(5, match.Decide(Book).Nerve);
     }
 
     [Fact]

@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
 uniform float heat = 0.3;
-uniform float twist = 2.6;
-uniform float swirl_speed = 0.12;
+uniform float twist = 3.6;
+// How far the swirl has turned. The game adds to it bit by bit, so a change of Heat changes the speed and never the place.
+uniform float turned = 0.0;
 uniform float redraw = 0.0;
 uniform float cone_on = 0.0;
 uniform float big_call = 0.0;
@@ -33,7 +34,7 @@ float segment(vec2 p, vec2 a, vec2 b) {
 float flow(vec2 p, float time) {
 	vec2 d = p - centre;
 	float r = length(d);
-	float turn = twist * (1.0 + heat * 0.9) * exp(-r * 0.075) + time;
+	float turn = twist * exp(-r * 0.075) + time;
 	d = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * d;
 	vec2 q = d * vec2(0.12, 0.24);
 	for (int i = 1; i < 5; i++) {
@@ -44,7 +45,7 @@ float flow(vec2 p, float time) {
 }
 
 void fragment() {
-	float time = TIME * swirl_speed * (1.0 + heat * 2.5);
+	float time = turned;
 	vec2 p = world.xz;
 	vec2 shake = (vec2(noise(p * 2.3 + redraw * 7.1), noise(p * 2.3 + 40.0 + redraw * 5.3)) - 0.5) * 0.16;
 	float along = flow(p, time);

@@ -5,7 +5,7 @@
     "tells": 2,
     "tellWeight": 3,
     "habitWeight": 2,
-    "tellSigns": [ "has a fistful of shirt already", "keeps glancing at the corner taker", "is having words with his marker", "is backing in, elbows out" ],
+    "tellSigns": [ "has a fistful of shirt already", "keeps glancing at the taker", "is having words with his marker", "is backing in, elbows out" ],
     "startFrom": { "x": -12, "y": 24 },
     "startTo": { "x": 12, "y": 30 },
     "layouts": [
@@ -25,6 +25,32 @@
         "pairs": [ { "x": -9.0, "y": 9.0, "zone": "Near", "angle": 0 }, { "x": -2.0, "y": 7.5, "zone": "Middle", "angle": 70 }, { "x": 4.5, "y": 6.0, "zone": "Far", "angle": 140 }, { "x": 11.0, "y": 10.0, "zone": "Far", "angle": 20 } ],
         "attackers": [ { "x": 3.0, "y": 16.0 } ],
         "defenders": [ { "x": 0.0, "y": 0.8 }, { "x": 1.5, "y": 3.2 }, { "x": -4.5, "y": 13.0 } ] }
+    ]
+  },
+  "freeKick": {
+    "tells": 2,
+    "wallWeight": 3,
+    "ballFrom": { "x": 3, "y": 26.5 },
+    "ballTo": { "x": 9, "y": 29 },
+    "wallAt": 9.15,
+    "wallCreepsTo": 7.2,
+    "wallMen": 2,
+    "wallGap": 0.65,
+    "startByWall": 3.2,
+    "startByBox": { "x": 13, "y": 15 },
+    "layouts": [
+      { "name": "Edge of the six-yard box",
+        "pairs": [ { "x": -5.0, "y": 8.0, "zone": "Near", "angle": 80 }, { "x": 0.5, "y": 9.5, "zone": "Middle", "angle": 20 }, { "x": 6.0, "y": 7.5, "zone": "Far", "angle": 130 } ],
+        "attackers": [],
+        "defenders": [ { "x": 0.5, "y": 0.8 } ] },
+      { "name": "All at the far post",
+        "pairs": [ { "x": -1.5, "y": 11.0, "zone": "Middle", "angle": 60 }, { "x": 4.0, "y": 8.0, "zone": "Far", "angle": 110 }, { "x": 8.0, "y": 10.0, "zone": "Far", "angle": 30 } ],
+        "attackers": [],
+        "defenders": [ { "x": 0.8, "y": 0.8 } ] },
+      { "name": "Penalty-spot queue",
+        "pairs": [ { "x": -3.5, "y": 11.5, "zone": "Near", "angle": 150 }, { "x": 1.0, "y": 12.0, "zone": "Middle", "angle": 95 }, { "x": 4.5, "y": 10.0, "zone": "Far", "angle": 45 } ],
+        "attackers": [],
+        "defenders": [ { "x": 0.4, "y": 0.9 } ] }
     ]
   }
 }

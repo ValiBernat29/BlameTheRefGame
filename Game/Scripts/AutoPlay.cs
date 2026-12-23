@@ -2,7 +2,7 @@ namespace BlameTheRef.Game;
 
 /// <summary>
 /// Plays a match with real clicks, checks it as it goes and saves pictures. Run with:
-/// godot --path Game -- --autoplay=FOLDER [--seed=N] [--style=right|reds|big|tools] [--extra]
+/// godot --path Game -- --autoplay=FOLDER [--seed=N] [--style=right|reds|big|tools|slow] [--extra]
 /// </summary>
 internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
 {
@@ -14,6 +14,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
     private readonly string _folder = Argument("autoplay")!;
     private readonly string _style = Argument("style") ?? "right";
     private int _shots;
+    private bool Clever => _style is "tools" or "big";
 
     public override async void _Ready()
     {
@@ -64,26 +65,55 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         if (main.Step == Step.Stand)
         {
             await Wait(0.6);
+            if (match.Scene.FreeKick is not null)
+            {
+                await Shot("wall-mine");
+                var his = match.CallsMade % 4 == 1 || _style == "right";
+                await Click("His");
+                Expect(match.Scene.FreeKick!.Minder == WallMinder.Linesman, "The linesman didn't take the wall.");
+                await Wait(1.2);
+                await Shot("wall-his");
+                if (!his) await Click("Mine");
+                await Wait(1);
+            }
+            if (Clever && match.WhyNotWarn(0) is null)
+            {
+                var (pair, nerve) = (match.Scene.Pairs.ToList().FindIndex(p => match.Scene.Bodies[p.Attacker].Tell is not null), match.Nerve);
+                var at = Stage.Pixel((Stage.HeadOfPair(pair) with { Y = 0.9f }));
+                await PointAt(at);
+                await Wait(0.2);
+                await Shot("word");
+                await Click(at);
+                Expect(match.Warned == pair && match.Nerve == nerve - main.Data.Match.Word.Nerve, "The quiet word didn't happen.");
+                await Wait(0.4);
+            }
             var scene = match.Scene;
             var trouble = scene.Bodies.First(b => b.Tell is not null).Spot;
-            var spot = Enumerable.Range(0, 30).Select(i => scene.RefereeStart + (trouble - scene.RefereeStart) * ((13 - i * 0.5) / scene.RefereeStart.DistanceTo(trouble))).First(s => match.WhyNotStandAt(s) is null);
+            var spot = Enumerable.Range(0, 30).Select(i => scene.RefereeStart + (trouble - scene.RefereeStart) * ((13 - i * 0.5) / scene.RefereeStart.DistanceTo(trouble))).First(s => match.WhyNotStandAt(s) is null && Stage.PairUnder(Stage.Pixel(s)) < 0);
             await PointAt(Stage.Pixel(spot));
             await Wait(0.3);
             await Shot("stand");
             await Click(Stage.Pixel(spot));
-            Expect(main.Step == Step.Aim, "The click to stand did nothing.");
+            Expect(main.Step == Step.Aim, $"The click to stand did nothing: {main.Blocked}, pair {main.PointedPair}, wanted {spot}, Legs {match.Legs}, {match.Scene.Moment}, mouse on {GetViewport().GuiGetHoveredControl()?.Name}.");
             await PointAt(Stage.Pixel(trouble));
             await Wait(0.3);
             await Click(Stage.Pixel(trouble));
         }
         else
         {
-            await Wait(0.7);
+            await Wait(0.6);
             await Shot("run");
+            if (Clever && match.WhyNotSprint() is null)
+            {
+                await Click("Sprint");
+                Expect(match.Sprinted && main.LegsLeft == match.Legs, "The sprint didn't happen.");
+                await Wait(0.5);
+                await Shot("sprint");
+            }
         }
         await Until(() => main.Step == Step.Watch);
         var incident = main.Now.Incident!;
-        GD.Print($"{match.CallsMade + 1}: {incident.Truth.Id}, {main.Now.Level}, box {incident.Situation.InBox}, advantage {incident.Situation.AdvantageOn}, Authority {match.Authority}, Heat {match.Heat}, Nerve {match.Nerve}");
+        GD.Print($"{match.CallsMade + 1}: {match.Scene.Moment}, {incident.Truth.Id}, {main.Now.Level}, box {incident.Situation.InBox}, advantage {incident.Situation.AdvantageOn}, Authority {match.Authority}, Heat {match.Heat}, Nerve {match.Nerve}, Legs {match.Legs}");
         await Wait(1.35);
         await Shot($"watch-{main.Now.Level}");
         if (Stage.Again) await PressKey(Key.Space);
@@ -92,7 +122,24 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Until(() => main.Step == Step.Decide);
         await Wait(1.6);
         await Shot("decide");
-        await MakeCall(match, incident);
+        if (Clever && match.WhyNotLookAgain() is null)
+        {
+            var nerve = match.Nerve;
+            await Click("Again");
+            Expect(match.LookedAgain && match.Nerve < nerve && main.Step == Step.Watch, "The second look didn't happen.");
+            await Wait(1.5);
+            await Shot("again");
+            await Until(() => main.Step == Step.Decide);
+            await Wait(1);
+        }
+        if (_style == "slow" && main.TimeLeft is not null)
+        {
+            await Until(() => main.TimeLeft < 4);
+            await Shot("hurry");
+            await Until(() => main.Step == Step.Card);
+            Expect(main.TooSlow && main.Now.Decision.Restart == Restart.PlayOn, "Running out of time did something else.");
+        }
+        else await MakeCall(match, incident);
         await Wait(1.3);
         await Shot("card");
         if (main.Result!.Replay is not null)
@@ -104,7 +151,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Until(() => main.Step == Step.After);
         await Wait(0.7);
         await Shot("after");
-        Expect(main.Authority == match.Authority && main.Nerve == match.Nerve, "The meters don't match the rules.");
+        Expect(main.Authority == match.Authority && main.Heat == match.Heat && main.Nerve == match.Nerve && main.LegsLeft == match.Legs, "The meters don't match the rules.");
         await Click("Next");
         await Until(() => main.Step is Step.Run or Step.Stand or Step.Report);
     }
@@ -112,7 +159,7 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
     private async Task MakeCall(Match match, Incident incident)
     {
         var call = _style == "reds" ? new Decision(Restart.FoulByDefender, Card.Red) : new Decision(incident.Truth.Restart, incident.Truth.Card);
-        if (main.Now.Level == SightLevel.Unseen) { await Click("Linesman"); Expect(main.LinesmanSays is not null, "The linesman said nothing."); }
+        if (main.Now.Level == SightLevel.Unseen && main.LinesmanSays is null && match.WhyNotAskLinesman() is null) { await Click("Linesman"); Expect(main.LinesmanSays is not null, "The linesman said nothing."); }
 
         var expected = Delivery.Plain;
         var whole = new Delivery(match.Hand.Select(t => t.Id).ToList(), BigCall: true);

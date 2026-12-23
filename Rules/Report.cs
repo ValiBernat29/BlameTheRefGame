@@ -10,7 +10,7 @@ public sealed record Ratings
 public enum Verdict { Respected, PopularButWrong, RightButHated, OutOfYourDepth, Failed, Abandoned }
 
 /// <summary>One call, looked back on at full time.</summary>
-public sealed record ReviewedCall(Moment Moment, Incident Incident, SightLevel Sight, Decision Decision, double Score);
+public sealed record ReviewedCall(Moment Moment, Incident Incident, SightLevel Sight, Decision Decision, double Score, bool TooSlow = false);
 
 /// <summary>What the referee finds out when the match is over.</summary>
 public sealed record FullTimeReport(Verdict Verdict, double Accuracy, int Authority, IReadOnlyList<ReviewedCall> Calls)

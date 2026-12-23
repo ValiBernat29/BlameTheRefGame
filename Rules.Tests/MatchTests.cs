@@ -47,7 +47,7 @@ public class MatchTests
     public void Kick_off()
     {
         var match = new Match(Data, 1);
-        Assert.Equal((90, 40, 5, 3), (match.Authority, match.Heat, match.Nerve, match.Hand.Count));
+        Assert.Equal((85, 50, 5, 3), (match.Authority, match.Heat, match.Nerve, match.Hand.Count));
         var calls = 0;
         for (; !match.IsOver; calls++)
         {
@@ -109,14 +109,14 @@ public class MatchTests
     }
 
     [Theory]
-    [InlineData(false, false, 5, 8)]
+    [InlineData(false, false, 5, 7)]
     [InlineData(true, false, 5, 5)]
-    [InlineData(false, true, 5, 10)]
+    [InlineData(false, true, 5, 9)]
     [InlineData(true, true, 5, 7)]
     [InlineData(false, false, 9, 10)]
     public void Nerve_comes_back_after_each_incident(bool useTool, bool card, int before, int after)
     {
-        // 3 without tools or 1 with them, 2 for a card, at most 10. The whistle blast costs 1.
+        // 2 without tools or 1 with them, 2 for a card, at most 10. The whistle blast costs 1.
         var match = Repeating(HomeTackle(Card.None), ["whistle-blast"], nerve: before);
         var result = match.Decide(card ? Book : Foul, useTool ? Play("whistle-blast") : null);
         Assert.Equal(after, result.Nerve);

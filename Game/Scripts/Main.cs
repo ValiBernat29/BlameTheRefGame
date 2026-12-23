@@ -4,7 +4,7 @@ namespace BlameTheRef.Game;
 internal sealed partial class Main : Node3D
 {
     private readonly GameData _data = GameData.LoadDefault();
-    private readonly AudioStreamPlayer _whistle = new() { VolumeDb = -12 }, _crowd = new() { VolumeDb = -8 }, _murmur = new() { VolumeDb = -24 };
+    private readonly AudioStreamPlayer _whistle = new() { VolumeDb = -12 }, _crowd = new() { VolumeDb = -8 }, _murmur = new() { VolumeDb = -24 }, _tick = new() { VolumeDb = -10, Stream = Sounds.Tick() };
     private Overlay _overlay = null!;
     private Spot _hover, _picked;
     private ulong _slowSince;
@@ -24,6 +24,7 @@ internal sealed partial class Main : Node3D
 
     // The numbers on show, which wait for the reaction before they change.
     public int Authority { get; private set; }
+    public int Heat { get; private set; }
     public int Nerve { get; private set; }
     public int LegsLeft { get; private set; }
 
@@ -32,7 +33,12 @@ internal sealed partial class Main : Node3D
     public HashSet<int> Raised { get; } = [];
     public int? Kept { get; private set; }
     public bool BigCall { get; private set; }
-    public Decision? LinesmanSays { get; private set; }
+    public Decision? LinesmanSays => Match.LinesmanSays;
+    /// <summary>The time left to decide, or null if there is no hurry.</summary>
+    public double? TimeLeft { get; private set; }
+    public bool TooSlow { get; private set; }
+    /// <summary>The two players the mouse is on before a kick, or -1.</summary>
+    public int PointedPair { get; private set; } = -1;
     public CallResult? Result { get; private set; }
     public bool WasBigCall { get; private set; }
     public IReadOnlyList<string> News { get; private set; } = [];
@@ -57,7 +63,7 @@ internal sealed partial class Main : Node3D
         _overlay = new Overlay(this);
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_overlay);
-        foreach (var player in new[] { _whistle, _crowd, _murmur }) AddChild(player);
+        foreach (var player in new[] { _whistle, _crowd, _murmur, _tick }) AddChild(player);
         _murmur.Stream = Sounds.Murmur();
         _murmur.Play();
         ShowTitle();
@@ -85,7 +91,7 @@ internal sealed partial class Main : Node3D
         Seed = seed;
         Match = new Match(_data, seed, ExtraTools ? [.. _data.Referee.StartingTools, .. _data.Referee.Pool] : null);
         Happenings.Clear();
-        (Authority, Nerve, LegsLeft, Reviewing) = (Match.Authority, Match.Nerve, Match.Legs, null);
+        (Authority, Heat, Nerve, LegsLeft, Reviewing) = (Match.Authority, Match.Heat, Match.Nerve, Match.Legs, null);
         Stage.Heat = Match.Heat;
         Load();
     }
@@ -121,12 +127,13 @@ internal sealed partial class Main : Node3D
     private void Load()
     {
         var corner = Match.Phase == Phase.Positioning;
-        var place = corner ? Placement.Corner : Placement.OpenPlay(Match.Scene, Match.Current!.Situation.InBox, (int)(Seed % 100_000) * 8 + Match.CallsMade);
+        var place = corner ? Placement.SetPiece : Placement.OpenPlay(Match.Scene, Match.Current!.Situation.InBox, (int)(Seed % 100_000) * 8 + Match.CallsMade);
         Happenings.Add(new(Match.Scene, place, Match.CallsMade));
         if (!corner) Witness();
-        (Result, Blamed, Kept, BigCall, LinesmanSays, News) = (null, null, null, false, null, []);
+        (Result, Blamed, Kept, BigCall, TooSlow, PointedPair, News) = (null, null, null, false, false, -1, []);
         Raised.Clear();
         Stage.Load(Now, Match.Sight);
+        TimeLeft = null;
     }
 
     /// <summary>Something has happened, and the rules say how much of it was seen.</summary>
@@ -135,7 +142,7 @@ internal sealed partial class Main : Node3D
     private void Begin()
     {
         _hover = Now.Scene.RefereeStart;
-        Go(Now.IsCorner ? Step.Stand : Step.Run, cut: Now.IsCorner);
+        Go(Now.IsSetPiece ? Step.Stand : Step.Run, cut: Now.IsSetPiece);
     }
 
     public void CarryOn()
@@ -148,14 +155,60 @@ internal sealed partial class Main : Node3D
     private void Kick()
     {
         Match.StandAt(new(_picked, _hover));
-        LegsLeft = Match.Legs;
+        ShowMeters();
         Witness();
         Stage.Stance = Now.Stance;
         Stage.Involve();
         Go(Step.Kick);
     }
 
-    private void Watched() => Go(Step == Step.Watch ? Step.Decide : Step.After);
+    private void Watched()
+    {
+        if (Step == Step.Watch) TimeLeft ??= Match.SecondsToDecide;
+        Go(Step == Step.Watch ? Step.Decide : Step.After);
+    }
+
+    /// <summary>Brings the meters up to date, and makes a fuss of whatever changed.</summary>
+    private void ShowMeters()
+    {
+        _overlay.Changed(Match.Authority - Authority, Match.Heat - Heat, Match.Nerve - Nerve, Match.Legs - LegsLeft);
+        (Authority, Heat, Nerve, LegsLeft) = (Match.Authority, Match.Heat, Match.Nerve, Match.Legs);
+        Stage.Heat = Heat;
+    }
+
+    public void Sprint()
+    {
+        if (Step != Step.Run || Match.WhyNotSprint() is not null) return;
+        Match.Sprint();
+        ShowMeters();
+        Witness();
+        Stage.Sprint(Now.Stance);
+        _overlay.Refresh();
+    }
+
+    public void MindWall(WallMinder minder)
+    {
+        Match.MindWall(minder);
+        _hover = Match.Scene.RefereeStart;
+        Stage.Rearrange(Match.Scene);
+        _overlay.Refresh();
+    }
+
+    private void Warn(int pair)
+    {
+        Match.Warn(pair);
+        (Stage.Warned, PointedPair) = (pair, -1);
+        Blow(0.12f);
+        ShowMeters();
+    }
+
+    public void LookAgain()
+    {
+        Match.LookAgain();
+        ShowMeters();
+        Stage.LookAgain();
+        _overlay.Refresh();
+    }
 
     // ---------------------------------------------------------------- The call
 
@@ -188,17 +241,28 @@ internal sealed partial class Main : Node3D
 
     public void AskLinesman()
     {
-        LinesmanSays = Match.AskLinesman();
+        Match.AskLinesman();
         _overlay.Refresh();
     }
 
-    public void Decide(Decision decision)
+    public void Decide(Decision decision) => Finish(decision, BigCall, () => Match.Decide(decision, Delivery));
+
+    private void RunOutOfTime()
     {
-        var legs = Match.Legs;
+        TooSlow = true;
+        Stage.BigCall = false;
+        Finish(new(Restart.PlayOn), false, Match.RunOutOfTime);
+    }
+
+    private void Finish(Decision decision, bool bigCall, Func<CallResult> decide)
+    {
+        var (legs, respected, ignored, seconds) = (Match.Legs, Match.Respected, Match.Ignored, Match.SecondsToDecide);
         Now.Decision = decision;
-        WasBigCall = BigCall;
-        var result = Result = Match.Decide(decision, Delivery);
-        (Authority, Nerve) = (result.Authority, result.Nerve);
+        WasBigCall = bigCall;
+        var result = Result = decide();
+        _overlay.Changed(result.Authority - Authority, (result.Flashpoint ? 100 : result.Heat) - Heat, result.Nerve - Nerve, 0);
+        (Authority, Heat, Nerve) = (result.Authority, result.Flashpoint ? 100 : result.Heat, result.Nerve);
+        Stage.Brawl = result.Flashpoint;
         Stage.Heat = result.Flashpoint ? 100 : result.Heat;
         Stage.SentOff = result.SentOff;
 
@@ -208,10 +272,20 @@ internal sealed partial class Main : Node3D
         if (result.SentOff is { } off) news.Add($"{off.Name} is sent off");
         if (Match.CallsMade == _data.Match.Moments.Count / 2 && !Match.IsOver)
             news.Add($"Half-time. A sit-down and an orange: Legs {legs} to {Match.Legs}");
+        if (!Match.IsOver)
+        {
+            var respect = _data.Match.Respect;
+            if (Match.Ignored && !ignored) news.Add($"They've stopped listening. Tools cost {respect.ExtraNerve} more Nerve, and nobody takes a warning");
+            else if (respected && !Match.Respected) news.Add($"You've lost their respect. Your calls stir up {respect.SavesHeat} more Heat");
+            else if (!respected && Match.Respected) news.Add($"They respect you again. Your calls stir up {respect.SavesHeat} less Heat");
+            if (Match.SecondsToDecide is { } now && (seconds is null || now < seconds)) news.Add($"It's boiling. You get {now} seconds for the next call");
+            else if (Match.SecondsToDecide is null && seconds is not null) news.Add("It has calmed down. Take your time again");
+            if (Now.Decision.Restart is Restart.FoulByAttacker or Restart.FoulByDefender && Match.Scene.FreeKick is not null) news.Add("Now they have to take it");
+        }
         News = news;
 
         Blow(WasBigCall ? 1.4f : 0.35f);
-        _crowd.Stream = Sounds.Crowd(2.5f, Mathf.Clamp(result.Effect.Heat / 30f, 0.1f, 1));
+        _crowd.Stream = Sounds.Crowd(result.Flashpoint ? 5 : 2.5f, result.Flashpoint ? 1 : Mathf.Clamp(result.Effect.Heat / 30f, 0.1f, 1));
         _crowd.Play();
         Go(Step.Card);
     }
@@ -250,7 +324,7 @@ internal sealed partial class Main : Node3D
         {
             Blocked = Match.WhyNotStandAt(_hover);
             var showing = Blocked is null || Blocked.StartsWith("You don't");
-            if (showing) (Stage.RefereeAt, Stage.Stance) = (Now.Place.World(_hover), new(_hover, new(0, 6)));
+            if (showing) (Stage.RefereeAt, Stage.Stance) = (Now.Place.World(_hover), new(_hover, LooksAt));
             Stage.ShowCone = Blocked is null;
         }
         else (Blocked, Stage.ShowCone) = (null, true);
@@ -260,11 +334,18 @@ internal sealed partial class Main : Node3D
             Stage.Stance = new(_picked, _picked.DistanceTo(_hover) > 0.5 ? _hover : new(0, 6));
         }
 
-        if (Step == Step.Run && Stage.StepClock > 1.6 || Step == Step.Kick && Stage.StepClock > 1.1) Go(Step.Watch);
-        else if (Step == Step.Card && Stage.StepClock > 2.2)
+        Stage.Tired = 1 - (float)LegsLeft / _data.Match.Legs.Start;
+        if (Step == Step.Decide && Stage.StepClock > 1 && TimeLeft is { } left && !_overlay.IsTuning)
         {
-            Stage.Heat = Result!.Heat;
-            LegsLeft = Match.Legs;
+            TimeLeft = left - delta;
+            if (left < 6 && (int)left != (int)(left - delta)) _tick.Play();
+            if (TimeLeft <= 0) RunOutOfTime();
+        }
+        if (Stage.Arrived || Step == Step.Kick && Stage.StepClock > Stage.KickLength) Go(Step.Watch);
+        else if (Step == Step.Card && Stage.StepClock > (Result!.Flashpoint ? 4.2 : 2.2))
+        {
+            ShowMeters();
+            Stage.Brawl = false;
             Go(Result.Replay is null ? Step.After : Step.Replay);
         }
         if (Step == Step.Decide)
@@ -273,6 +354,10 @@ internal sealed partial class Main : Node3D
         Stage.Tick(delta);
         _overlay.QueueRedraw();
     }
+
+    /// <summary>Which way she faces until told otherwise: the goalmouth, or the wall if she is standing next to it.</summary>
+    private Spot LooksAt => Match.Scene.FreeKick is { Minder: WallMinder.Referee } kick && _hover.DistanceTo(kick.ByWall) < 4
+        ? Match.Scene.Spots[kick.Wall[0]] : new(0, 6);
 
     /// <summary>On a slow computer, the picture is drawn at 1280 by 720 and enlarged.</summary>
     private void WatchTheSpeed()
@@ -303,6 +388,7 @@ internal sealed partial class Main : Node3D
         switch (key.Keycode)
         {
             case Key.Space or Key.Enter: Hurry(); break;
+            case Key.S: Sprint(); break;
             case Key.Tab: _overlay.ToggleTuning(); break;
             case Key.F10: SetFast(GetWindow().ContentScaleMode != Window.ContentScaleModeEnum.Viewport); break;
             case Key.F11: GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
@@ -318,13 +404,28 @@ internal sealed partial class Main : Node3D
 
     private void Point(Vector2 pixel)
     {
-        if (Step is Step.Stand or Step.Aim && Stage.SpotUnder(pixel) is { } spot) _hover = spot;
+        PointedPair = Step == Step.Stand && Match.Warned is null ? Stage.PairUnder(pixel) : -1;
+        if (Step is Step.Stand or Step.Aim && PointedPair < 0 && Stage.SpotUnder(pixel) is { } spot) _hover = Step == Step.Stand ? Reachable(spot) : spot;
         if (Step == Step.Decide) _overlay.Hovered = Stage.PlayerUnder(pixel);
+    }
+
+    public bool AtFullStretch { get; private set; }
+
+    /// <summary>As close to a spot as her Legs will take her.</summary>
+    private Spot Reachable(Spot spot)
+    {
+        var start = Match.Scene.RefereeStart;
+        AtFullStretch = start.DistanceTo(spot) > Match.Reach - 0.01;
+        return AtFullStretch ? start + (spot - start) * ((Match.Reach - 0.01) / start.DistanceTo(spot)) : spot;
     }
 
     private void Press(Vector2 pixel)
     {
-        if (Step == Step.Stand && Match.WhyNotStandAt(_hover) is null)
+        if (PointedPair >= 0)
+        {
+            if (Match.WhyNotWarn(PointedPair) is null) Warn(PointedPair);
+        }
+        else if (Step == Step.Stand && Match.WhyNotStandAt(_hover) is null)
         {
             _picked = _hover;
             Go(Step.Aim);

@@ -5,10 +5,17 @@ using BlameTheRef.Sim;
 // Usage: Sim [matches per bot]
 var matches = args.Length > 0 ? int.Parse(args[0]) : 5000;
 var data = GameData.LoadDefault();
-Bot[] bots = [new Careful(), new CardHappy(), new AllIn(), new RandomBot()];
+Bot[] bots =
+[
+    new Careful(), new CardHappy(), new AllIn(), new RandomBot(),
+    // The careful one again, each time without one part of the game. The difference is what that part is worth.
+    new Careful("- sprint") { Sprints = false }, new Careful("- look") { LooksAgain = false }, new Careful("- words") { HasWords = false },
+    new Careful("- moving") { Moves = false }, new Careful("- tools") { UsesTools = false },
+    new Careful("me at wall") { AlwaysMinds = WallMinder.Referee }, new Careful("he at wall") { AlwaysMinds = WallMinder.Linesman },
+];
 
 Console.WriteLine($"{matches} matches per bot\n");
-Console.WriteLine($"{"Bot",-11}{"Abandoned",10}{"Accuracy",10}{"Authority",10}{"Heat",6}{"Flash",7}{"Big",6}{"BigRight",9}{"Sharp",7}{"Unseen",8}  Verdicts");
+Console.WriteLine($"{"Bot",-11}{"Abandoned",10}{"Accuracy",10}{"Authority",10}{"Heat",6}{"Flash",7}{"Big",6}{"BigRight",9}{"Sharp",7}{"Unseen",8}{"FreeKick",9}  Verdicts");
 foreach (var bot in bots)
 {
     var results = new ConcurrentBag<(FullTimeReport Report, int Heat, int Flashpoints, int Big, int BigRight)>();
@@ -38,5 +45,5 @@ foreach (var bot in bots)
     Console.WriteLine($"{bot.Name,-11}{100.0 * (matches - finished.Count) / matches,9:0.0}%{results.Average(r => r.Report.Accuracy),10:P0}"
         + $"{finished.Average(r => r.Report.Authority),10:0}{finished.Average(r => r.Heat),6:0}{results.Average(r => r.Flashpoints),7:0.00}"
         + $"{results.Average(r => r.Big),6:0.00}{100.0 * results.Sum(r => r.BigRight) / Math.Max(1, results.Sum(r => r.Big)),8:0}%"
-        + $"{100.0 * calls.Count(c => c.Sight == SightLevel.Sharp) / calls.Count,6:0}%{100.0 * calls.Count(c => c.Sight == SightLevel.Unseen) / calls.Count,7:0}%  {verdicts}");
+        + $"{100.0 * calls.Count(c => c.Sight == SightLevel.Sharp) / calls.Count,6:0}%{100.0 * calls.Count(c => c.Sight == SightLevel.Unseen) / calls.Count,7:0}%{(double)calls.Count(c => c.Moment == Moment.FreeKick) / matches,9:0.0}  {verdicts}");
 }

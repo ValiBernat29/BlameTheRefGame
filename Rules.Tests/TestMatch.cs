@@ -28,7 +28,10 @@ internal static class TestMatch
     public static Match Repeating(Incident incident, string[] tools, int authority = 90, int heat = 20, int nerve = 10) =>
         new(With(authority, heat, nerve), seed: 1, tools, _ => incident);
 
-    /// <summary>Open play only, and a sharp view saves nothing, so a call costs the same wherever the referee is.</summary>
+    /// <summary>
+    /// Open play only. A sharp view and high or low Authority change nothing, so a call always costs the same.
+    /// StakesTests covers those.
+    /// </summary>
     public static GameData With(int authority = 90, int heat = 40, int nerve = 5) => Data with
     {
         Referee = Data.Referee with { Authority = authority },
@@ -36,6 +39,7 @@ internal static class TestMatch
         {
             StartingHeat = heat,
             Nerve = Data.Match.Nerve with { Start = nerve },
+            Respect = Data.Match.Respect with { SavesHeat = 0, ExtraNerve = 0 },
             Moments = Enumerable.Repeat(Moment.OpenPlay, 8).ToList(),
         },
         Sight = Data.Sight with { SharpSavesAuthority = 0 },

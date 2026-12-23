@@ -133,13 +133,13 @@ public class BigCallTests
 
     [Theory]
     [InlineData(true, 10)]
-    [InlineData(false, 5)]
+    [InlineData(false, 4)]
     public void I_saw_that_pays_8_or_takes_4(bool right, int nerveAfter)
     {
         // 9 Nerve pays for the Big Call (3 + 3), leaving 3, then 1 back: 4.
         var match = Repeating(HomeTackle(right ? Card.None : Card.Red), ["i-saw-that", "whistle-blast", "whistle-blast"], authority: 500, nerve: 9);
         Assert.Equal(4, match.Decide(Foul, BigCall("i-saw-that", "whistle-blast", "whistle-blast")).Nerve);
-        Assert.Equal(nerveAfter, match.Decide(Book).Nerve); // +3 +2, then +8 or -4.
+        Assert.Equal(nerveAfter, match.Decide(Book).Nerve); // +2 +2, then +8 or -4.
     }
 
     [Theory]

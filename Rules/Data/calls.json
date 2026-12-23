@@ -5,6 +5,7 @@
     { "incident": "Challenge", "restart": "FoulByDefender", "home": { "authority": -5, "heat": 7 },  "away": { "authority": -1, "heat": 3 } },
     { "incident": "Challenge", "restart": "FoulByAttacker", "home": { "authority": -7, "heat": 10 }, "away": { "authority": -2, "heat": 5 } },
     { "incident": "ShirtPull", "restart": "PlayOn",         "home": { "authority": -6, "heat": 9 },  "away": { "authority": -2, "heat": 4 } },
+    { "incident": "ShirtPull", "restart": "FoulByDefender", "home": { "authority": -5, "heat": 7 },  "away": { "authority": -1, "heat": 3 } },
     { "incident": "ShirtPull", "restart": "FoulByAttacker", "home": { "authority": -5, "heat": 7 },  "away": { "authority": -1, "heat": 3 } }
   ],
   "penalty": { "home": { "authority": -10, "heat": 15 }, "away": { "authority": 0,  "heat": 3 } },

@@ -1,7 +1,8 @@
 {
   "moments": [
     { "moment": "OpenPlay", "shirtPullPercent": 0,  "inBoxPercent": 15,  "advantagePercent": 25, "homeAttacksPercent": 50 },
-    { "moment": "Corner",   "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 }
+    { "moment": "Corner",   "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 },
+    { "moment": "FreeKick", "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 }
   ],
   "truths": [
     { "id": "clean-tackle",    "type": "Tackle",    "restart": "PlayOn",         "card": "None",   "calmPercent": 30, "boilingPercent": 20 },

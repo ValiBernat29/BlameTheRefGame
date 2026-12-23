@@ -6,18 +6,40 @@ namespace BlameTheRef.Sim;
 public abstract class Bot(string name)
 {
     // Guesses about real players, to be replaced once people have played.
-    private const double RightWhenSharp = 0.90, RightWhenSeen = 0.72;
+    private const double RightWhenSharp = 0.90, RightWhenSeen = 0.72, RightAfterLookingAgain = 0.85;
 
     public string Name => name;
 
+    /// <summary>Parts of the game this bot leaves alone, to find out what they are worth.</summary>
+    public bool Sprints { get; init; } = true;
+    public bool LooksAgain { get; init; } = true;
+    public bool HasWords { get; init; } = true;
+    public bool Moves { get; init; } = true;
+    public bool UsesTools { get; init; } = true;
+    public WallMinder? AlwaysMinds { get; init; }
+
     public CallResult PlayIncident(Match match, GameData data, Rng rng)
     {
-        if (match.Phase == Phase.Positioning) match.StandAt(ChooseStance(match, rng));
+        if (match.Phase == Phase.Positioning) Prepare(match, rng);
+        else if (Sprints && match.SightLevel != SightLevel.Sharp && match.WhyNotSprint() is null) match.Sprint();
         var incident = match.Current!;
+        if (LooksAgain && match.WhyNotLookAgain() is null) match.LookAgain();
         var decisions = data.Calls.DecisionsFor(incident.Situation).ToList();
         var (belief, sure) = Read(match, incident, data, rng);
         var decision = Decide(match, belief, decisions, rng);
-        return match.Decide(decision, Deliver(match, data, decision, sure));
+        return match.Decide(decision, UsesTools ? Deliver(match, data, decision, sure) : Delivery.Plain);
+    }
+
+    private void Prepare(Match match, Rng rng)
+    {
+        if (match.Scene.FreeKick is not null) match.MindWall(AlwaysMinds ?? (match.Heat >= 60 ? WallMinder.Referee : WallMinder.Linesman));
+        var stance = Moves ? ChooseStance(match, rng) : new(match.Scene.RefereeStart, new(0, 7));
+        // A word with whoever looks like trouble and is hardest to see.
+        var pairs = match.Scene.Pairs;
+        var suspect = Enumerable.Range(0, pairs.Count).Where(p => match.Scene.Bodies[pairs[p].Attacker].Tell is not null || pairs[p].Zone == Zone.Wall)
+            .OrderBy(p => match.Sight.LevelOf(stance, match.Scene.Spots, pairs[p].Attacker, pairs[p].Defender)).FirstOrDefault(-1);
+        if (HasWords && match.Nerve >= 4 && match.WhyNotWarn(suspect) is null) match.Warn(suspect);
+        match.StandAt(stance);
     }
 
     /// <summary>Tries some spots and takes the one that shows the most, counting signs double.</summary>
@@ -33,11 +55,10 @@ public abstract class Bot(string name)
             if (match.WhyNotStandAt(spot) is not null || match.LegsTo(spot) > Math.Max(0, spareLegs)) continue;
             var stance = new Stance(spot, new(0, 7));
             var score = 0.0;
-            for (var b = 0; b + 1 < scene.Bodies.Count; b++)
+            foreach (var pair in scene.Pairs)
             {
-                if (scene.Bodies[b].Spot.DistanceTo(scene.Bodies[b + 1].Spot) > 1.2) continue;
-                var level = match.Sight.LevelOf(stance, scene.Spots, b, b + 1);
-                score += (int)level * (scene.Bodies[b].Tell is null ? 1 : 2);
+                var level = match.Sight.LevelOf(stance, scene.Spots, pair.Attacker, pair.Defender);
+                score += (int)level * (scene.Bodies[pair.Attacker].Tell is null ? 1 : 2);
             }
             if (score > bestScore) (best, bestScore) = (stance, score);
         }
@@ -46,8 +67,14 @@ public abstract class Bot(string name)
 
     private static (Decision Belief, bool Sure) Read(Match match, Incident incident, GameData data, Rng rng)
     {
-        if (match.SightLevel == SightLevel.Unseen) return (match.AskLinesman(), false);
-        var isRight = rng.NextDouble() < (match.SightLevel == SightLevel.Sharp ? RightWhenSharp : RightWhenSeen);
+        if (match.SightLevel == SightLevel.Unseen && match.WhyNotAskLinesman() is null) return (match.AskLinesman(), false);
+        var options = data.Incidents.TruthsFor(incident.Situation.Kind).Count();
+        var isRight = rng.NextDouble() < match.SightLevel switch
+        {
+            SightLevel.Sharp => RightWhenSharp,
+            SightLevel.Seen => match.LookedAgain ? RightAfterLookingAgain : RightWhenSeen,
+            _ => 1.0 / options,
+        };
         var truth = isRight ? incident.Truth
             : rng.Pick(data.Incidents.TruthsFor(incident.Situation.Kind), t => t.Id == incident.Truth.Id ? 0 : 1).Truth;
         return (new(truth.Restart, truth.Card), match.SightLevel == SightLevel.Sharp);
@@ -96,7 +123,7 @@ public abstract class Bot(string name)
 }
 
 /// <summary>Calls what it believes. Makes a Big Call only when it saw clearly and Heat is high.</summary>
-public sealed class Careful() : Bot("Careful")
+public sealed class Careful(string name = "Careful") : Bot(name)
 {
     protected override Decision Decide(Match match, Decision belief, IReadOnlyList<Decision> options, Rng rng) => belief;
 
