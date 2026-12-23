@@ -92,7 +92,7 @@ If you didn't see it, you can admit that and ask the linesman, who may be wrong.
 
 ### Big Call
 
-Play your entire hand of three on one call. All effects get stronger and the stadium screen shows the replay immediately.
+Play your entire hand of three on one call. It costs the Nerve of all three tools plus 3 more **[start]**, and you get one Big Call per match **[start]**. All effects get stronger and the stadium screen shows the replay immediately.
 
 - **Right:** Heat -40, Authority +15 **[start]**, and players stop arguing for a while.
 - **Wrong:** Authority -40, and every tool played backfires. This can end the match.
@@ -174,7 +174,7 @@ Starts with the five basics, two *Whistle blasts* and one *Make an example*.
 | Whistle blast | 1 | This call costs 5 less Authority |
 | Make an example | 3 | Show a red and the replay plays: Heat -30 if right, +30 if wrong |
 | Take the register | 0 | If you show a card, draw 2 more tools |
-| I saw that | 1 | Warn a player. If he offends again, his card gives +4 Nerve |
+| I saw that | 1 | Warn a player. The next card you show him gives +4 Nerve, whether or not the card was right |
 | Zero tolerance | 2 | Your cards add no Heat for the next 3 incidents |
 | Whole class stays behind | 2 | Heat -4 for every card shown this match, up to -20 |
 
@@ -213,7 +213,7 @@ Plain shapes only. No art shaders.
 - Tackles, dives and shirt pulls
 - Corners as the only positioning moment, with view cone and blind spots
 - Authority, Heat, Nerve, Legs, hidden accuracy, Big Calls
-- Full-time report
+- Full-time report. Strikes are out of this test, so accuracy below 40% is reported as a failed match
 
 **Out:** the climb, paths, strikes, story, other referees, generated teams, perks, final art, sound beyond placeholders.
 
@@ -248,6 +248,8 @@ One looping tackle in Godot. No rules, no menus. Scope and pass marks are in `AR
 
 ## 13. Open questions
 
+Section 14 has approved starting answers for the ones that block Test A.
+
 - Exact Authority and Heat effects for each decision, by incident type and side
 - Thresholds for "high Authority" and "accurate"
 - How much Legs you have and what distance costs
@@ -258,3 +260,46 @@ One looping tackle in Godot. No rules, no menus. Scope and pass marks are in `AR
 - How far the view cone reaches and how wide it is
 - How much of a player must be in view to count as seen
 - Final title
+
+## 14. Test A starting values
+
+Approved to start building with. All of them are **[start]** numbers, to be tuned after the simulator has run.
+
+### Authority and Heat for each call
+
+Each cell is Authority / Heat. "Goes against" means the side that loses out. Rows add up: a free kick and yellow against an angry home side is (-5 -3 -2) / (+7 +5 +3) = -10 / +15, the worked example in section 5.
+
+| Decision | Goes against home | Goes against away |
+|---|---|---|
+| Tackle or dive: play on | -6 / +9 | -2 / +4 |
+| Tackle or dive: advantage | -3 / +4 | 0 / +2 |
+| Tackle or dive: free kick, foul by the tackler | -5 / +7 | -1 / +3 |
+| Tackle or dive: free kick, dive | -7 / +10 | -2 / +5 |
+| Shirt pull: play on | -6 / +9 | -2 / +4 |
+| Shirt pull: free kick, foul by the attacker | -5 / +7 | -1 / +3 |
+| Any foul in the box: penalty | -10 / +15 | 0 / +3 |
+| Add for a yellow | -3 / +5 | -2 / +4 |
+| Add for a red | -12 / +18 | -6 / +11 |
+| Add if Heat is 50 or more | -2 / +3 | none |
+
+- Brenda's +5 Heat for showing a card is extra.
+- Tackles and dives share rows on purpose. Separate numbers would tell the player which one it was.
+- A decision always says who is penalised, so a dive can be given against the player who fell.
+
+### Everything else
+
+| Question | Value |
+|---|---|
+| Starting Heat | 40 |
+| High Authority | 50 or more |
+| Accurate | 65% or more |
+| Partly right | The right restart with a card one step out scores half |
+| Legs | 10 per match, +4 at half-time. 1 per 6 m; Brenda pays 1 extra beyond 12 m |
+| View cone | 70 degrees wide, 30 m reach, sharp within 12 m |
+| Counts as seen | At least half the body in view. An incident needs both players and the contact point in view |
+| Smart read | A sharp view cuts the call's Authority cost by 3 |
+| Stern lecture | The player commits no more fouls; +6 Heat |
+| Captain's word | -12 Heat. The next call against his team costs 4 more Authority and 6 more Heat |
+| Big Call tools | Right: the tools' numbers double. Wrong: they reverse |
+| Ask the linesman | Free in Test A, right 75% of the time, +3 Heat |
+| Time runs out | Counts as play on, +5 Heat. The timer is off at first |
