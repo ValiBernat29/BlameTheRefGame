@@ -1,0 +1,734 @@
+namespace BlameTheRef.Game;
+
+internal enum Step { Title, Run, Stand, Aim, Kick, Watch, Decide, Card, Replay, After, Report, Truth }
+
+/// <summary>
+/// Where a scene from the rules sits on the pitch. A corner is already in pitch metres. In open play the rules
+/// only say who is where around the incident, so it is put down somewhere and turned to face the camera.
+/// </summary>
+internal sealed record Placement(Vector3 Centre, float Turn)
+{
+    public static readonly Placement Corner = new(Vector3.Zero, 0);
+
+    public static Placement OpenPlay(Scene scene, bool inBox, int number)
+    {
+        var random = new Random(number); // Only for looks: the match never sees it.
+        float Between(float a, float b) => a + (b - a) * random.NextSingle();
+        var centre = inBox ? new Vector3(Between(-8, 8), 0, Between(9.5f, 12.5f)) : new Vector3(Between(-18, 18), 0, Between(28, 46));
+        return new(centre, Between(-0.5f, 0.5f) - Mathf.Atan2((float)scene.RefereeStart.X, (float)scene.RefereeStart.Y));
+    }
+
+    public Vector3 World(Spot spot) => Centre + new Vector3((float)spot.X, 0, (float)spot.Y).Rotated(Vector3.Up, Turn);
+
+    public Spot SpotOf(Vector3 at)
+    {
+        var flat = (at - Centre).Rotated(Vector3.Up, -Turn);
+        return new(flat.X, flat.Z);
+    }
+}
+
+/// <summary>One incident of the match and everything needed to show it, now or at full time.</summary>
+internal sealed class Happening(Scene scene, Placement place, int number)
+{
+    public Scene Scene { get; } = scene;
+    public Placement Place { get; } = place;
+    public int Number { get; } = number;
+    public bool IsCorner => Scene.Moment == Moment.Corner;
+    public Incident? Incident { get; set; }
+    public Stance Stance { get; set; } = new(scene.RefereeStart, new(0, scene.Moment == Moment.Corner ? 6 : 0));
+    public SightLevel Level { get; set; }
+    public Decision Decision { get; set; }
+}
+
+/// <summary>
+/// The pitch, the players, the crowd and the camera. It shows what the rules say and works nothing out for itself.
+/// </summary>
+internal sealed partial class Stage(GameData rules) : Node3D
+{
+    private const int ExtraIndex = 12, RefIndex = 13, BallIndex = 14;
+    private const float LightRadius = 7;
+    private static readonly int BallPart = Rig.Part(BallIndex, 0), GoalPart = Rig.Part(BallIndex, 8);
+
+    private static readonly string[] Colours =
+    [
+        "#000000", "#120f1c", "#fbf0d6", "#ff5a3c", "#3fb6ff", "#b9a3e3", "#7fd6a0", "#ffd21a", "#e0263c", "#b9b4c2",
+        "#f3c9a5", "#e0a277", "#b87548", "#8a5230", "#5e3a26", // Skin.
+        "#2a1c1a", "#5a3420", "#a3562a", "#d9a24a", "#3a3340", // Hair.
+    ];
+
+    private sealed class Actor(Body body, Rig rig, Rig[] trail, int index, Vector3 home)
+    {
+        public readonly Body Body = body;
+        public readonly Rig Rig = rig;
+        public readonly Rig[] Trail = trail;
+        public readonly int Index = index;
+        public readonly Vector3 Home = home;
+        public Vector3 Goal = home;
+        public Pose Pose;
+        public Pose Left;
+    }
+
+    private readonly SubViewport _data = new() { OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, HandleInputLocally = false };
+    private readonly Camera3D _camera = new() { Fov = 34, Far = 500 }, _dataCamera = new() { Far = 500 };
+    private readonly ShaderMaterial _pitch = new() { Shader = GD.Load<Shader>("res://Shaders/pitch.gdshader") };
+    private readonly ShaderMaterial _crowd = new() { Shader = GD.Load<Shader>("res://Shaders/crowd.gdshader") };
+    private readonly Vector2[] _anchors = new Vector2[16];
+    private readonly List<Actor> _actors = [];
+    private readonly List<(Pose Attacker, Pose Defender)> _past = [];
+    private Rig _referee = null!;
+    private Rig? _extra; // The corner taker, or the goalkeeper when open play is in the box.
+    private Vector3 _extraHome;
+    private MeshInstance3D _ball = null!, _ballShadow = null!, _cloth = null!, _cardProp = null!;
+    private Actor? _attacker, _defender, _runner;
+    private Happening? _now;
+    private Sight _sight = null!;
+
+    private double _clock, _redrawClock, _poseClock, _freeze;
+    private float _act, _shownHeat = 0.4f, _shownBig, _light, _closeness = 1, _excite;
+    private bool _struck;
+    private int _redraws;
+    private Vector3 _look, _eye, _eyeGoal, _lookGoal, _refereeFrom, _refereeGoal;
+    private float _fovGoal = 34;
+
+    /// <summary>Raised when an incident or a replay has been shown.</summary>
+    public event Action? Shown;
+
+    public ShaderMaterial Ink { get; } = new() { Shader = GD.Load<Shader>("res://Shaders/ink.gdshader") };
+    public float RedrawsPerSecond { get; set; } = 10;
+    public Step Step { get; private set; }
+    public double StepClock { get; private set; }
+    /// <summary>The Heat to show, from 0 to 100. The pitch gets there in its own time.</summary>
+    public float Heat { get; set; } = 40;
+    public bool BigCall { get; set; }
+    public Player? SentOff { get; set; }
+    public Stance Stance { get; set; } = new(new(0, 24), new(0, 6));
+    public Vector3 RefereeAt { get; set; }
+    public bool ShowCone { get; set; } = true;
+    public bool Again { get; private set; }
+    public (Vector3 At, float Age)? Impact { get; private set; }
+
+    public Vector3 AttackerHead => _attacker!.Rig.HeadTop;
+    public Vector3 DefenderHead => _defender!.Rig.HeadTop;
+    public (Vector3 Head, string Name)? Runner => _runner is { } r ? (r.Rig.HeadTop, r.Body.Player.Name) : null;
+    public IEnumerable<(Vector3 Head, string Text)> Tells => _actors.Where(a => a.Body.Tell is not null).Select(a => (a.Rig.HeadTop, a.Body.Tell!));
+
+    private static float Facing(Vector3 from, Vector3 to) => Mathf.Atan2(to.X - from.X, to.Z - from.Z);
+    private Vector3 Middle => (_attacker!.Home + _defender!.Home) / 2;
+    private bool Gathered => Step is Step.Decide or Step.Card or Step.After;
+    private bool Acting_ => Step is Step.Watch or Step.Truth or Step.Replay;
+
+    // ---------------------------------------------------------------- Building
+
+    public override void _Ready()
+    {
+        AddChild(_data);
+        AddChild(_camera);
+        _data.AddChild(_dataCamera);
+        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(600, 600) }, MaterialOverride = _pitch });
+        Stand(new(-60, 0, -9), new(60, 0, -9));
+        Stand(new(-43, 0, 125), new(-43, 0, -14));
+        Stand(new(43, 0, -14), new(43, 0, 125));
+        Stand(new(60, 0, 114), new(-60, 0, 114));
+        BuildGoal();
+        _ball = Rig.Prop(_data, null, 2, BallPart);
+        _ball.Scale = Vector3.One * 0.15f; // Bigger than life, so it reads from far away.
+        _ballShadow = Rig.Prop(_data, null, 1, BallPart, 3);
+        _cloth = Rig.Prop(_data, new CylinderMesh { TopRadius = 0.035f, BottomRadius = 0.12f, Height = 1, RadialSegments = 10 }, 3, 0);
+        _cardProp = Rig.Prop(_data, new BoxMesh { Size = new(0.2f, 0.29f, 0.014f) }, 7, Rig.Part(RefIndex, 6));
+        ((ShaderMaterial)_cardProp.MaterialOverride).SetShaderParameter("glow", 0.7f);
+        _referee = new(_data, RefIndex, new(1, 1, 1, 10, 9, 9));
+        _referee.Show(Drawn.Seen);
+
+        Ink.SetShaderParameter("data", _data.GetTexture());
+        var colours = new Vector4[40];
+        for (var i = 0; i < Colours.Length; i++)
+        {
+            var c = new Color(Colours[i]);
+            colours[i] = new(c.R, c.G, c.B, 1);
+        }
+        Ink.SetShaderParameter("colours", colours);
+    }
+
+    /// <summary>A bank of people behind the line from one point to another, seen with the first on the left.</summary>
+    private void Stand(Vector3 left, Vector3 right)
+    {
+        const float depth = 20, height = 13;
+        var along = right - left;
+        var back = Vector3.Up.Cross(along).Normalized() * depth + Vector3.Up * height;
+        var (w, h) = (along.Length(), back.Length());
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        foreach (var (u, v) in new[] { (0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0) })
+        {
+            tool.SetUV(new(u * w, v * h));
+            tool.AddVertex(left + along * u + back * v);
+        }
+        AddChild(new MeshInstance3D { Mesh = tool.Commit(), MaterialOverride = _crowd });
+    }
+
+    private void BuildGoal()
+    {
+        void Post(Vector3 from, Vector3 to)
+        {
+            var bar = Rig.Prop(_data, new BoxMesh { Size = new(0.14f, 0.14f, 1) }, 2, GoalPart);
+            bar.LookAtFromPosition((from + to) / 2, to, Mathf.Abs((to - from).Normalized().Y) > 0.9f ? Vector3.Right : Vector3.Up);
+            bar.Scale = new(1, 1, from.DistanceTo(to) + 0.14f);
+        }
+        const float w = 3.73f, h = 2.5f, back = -2.0f;
+        Post(new(-w, 0, 0), new(-w, h, 0));
+        Post(new(w, 0, 0), new(w, h, 0));
+        Post(new(-w, h, 0), new(w, h, 0));
+
+        // The net is chalk on the pitch layer, so everybody is drawn in front of it.
+        var net = new ImmediateMesh();
+        var chalk = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Palette.Paper with { A = 0.45f }, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
+        net.SurfaceBegin(Mesh.PrimitiveType.Lines, chalk);
+        var wobble = new Random(4);
+        Vector3 Shake(Vector3 v) => v + new Vector3(wobble.NextSingle() - 0.5f, wobble.NextSingle() - 0.5f, 0) * 0.05f;
+        void Thread(Vector3 a, Vector3 b)
+        {
+            for (var i = 0; i < 6; i++) { net.SurfaceAddVertex(Shake(a.Lerp(b, i / 6f))); net.SurfaceAddVertex(Shake(a.Lerp(b, (i + 1) / 6f))); }
+        }
+        for (var i = 0; i <= 18; i++) { var x = -w + i * w / 9; Thread(new(x, 0, back), new(x, h, back * 0.5f)); Thread(new(x, h, back * 0.5f), new(x, h, 0)); }
+        for (var i = 0; i <= 7; i++)
+        {
+            var (y, z) = (h * i / 7, Mathf.Lerp(back, back * 0.5f, i / 7f));
+            Thread(new(-w, y, z), new(w, y, z));
+            foreach (var x in new[] { -w, w }) Thread(new(x, y, 0), new(x, y, z));
+        }
+        net.SurfaceEnd();
+        AddChild(new MeshInstance3D { Mesh = net });
+    }
+
+    private static Looks LooksOf(Player player, bool keeper)
+    {
+        var n = player.Name.Aggregate(7, (sum, c) => sum * 31 + c) & 0x7fffffff;
+        var kit = player.Side == Side.Home ? 3 : 4;
+        var skin = 10 + n % 5;
+        var hair = skin >= 13 ? 15 : 15 + n / 5 % 4;
+        return keeper ? new(player.Side == Side.Home ? 6 : 5, 1, player.Side == Side.Home ? 6 : 5, skin, hair, 0) : new(kit, 2, kit, skin, hair, n / 7 % 5);
+    }
+
+    private Player Keeper(Side side) => rules.Teams.AtKickOff().First(p => p.Player.Side == side).Player;
+
+    /// <summary>Clears the pitch and, if something is about to happen, puts the players on it.</summary>
+    public void Load(Happening? happening, Sight sight)
+    {
+        foreach (var actor in _actors)
+        {
+            actor.Rig.Remove();
+            foreach (var ghost in actor.Trail) ghost.Remove();
+        }
+        _actors.Clear();
+        _extra?.Remove();
+        (_extra, _attacker, _defender, _runner, SentOff, Impact) = (null, null, null, null, null, null);
+        _past.Clear();
+        (_now, _sight, BigCall, _light) = (happening, sight, false, 0);
+        if (happening is null) return;
+
+        var (scene, place) = (happening.Scene, happening.Place);
+        for (var i = 0; i < scene.Bodies.Count; i++)
+        {
+            var body = scene.Bodies[i];
+            var looks = LooksOf(body.Player, Keeper(body.Player.Side) == body.Player);
+            var trail = new[] { new Rig(_data, i, looks, false), new Rig(_data, i, looks, false) };
+            foreach (var ghost in trail) ghost.Hide();
+            _actors.Add(new(body, new(_data, i, looks), trail, i, place.World(body.Spot)));
+        }
+        if (happening.IsCorner)
+        {
+            var kicker = rules.Teams.Of(scene.Attackers).Players.Last(p => scene.Bodies.All(b => b.Player.Name != p.Name));
+            _extra = new(_data, ExtraIndex, LooksOf(new(kicker.Name, scene.Attackers), false));
+        }
+        else if (happening.Incident!.Situation.InBox)
+        {
+            _extra = new(_data, ExtraIndex, LooksOf(Keeper(scene.Attackers == Side.Home ? Side.Away : Side.Home), true));
+            _extraHome = new(Mathf.Clamp(place.Centre.X * 0.25f, -2, 2), 0, 0.9f);
+        }
+        Stance = happening.Stance;
+        RefereeAt = place.World(Stance.Position);
+        if (happening.Incident is not null) Involve();
+    }
+
+    /// <summary>The incident is known, so the two players in it can be found.</summary>
+    public void Involve()
+    {
+        _attacker = _actors.Single(a => a.Body.Player == _now!.Incident!.Attacker);
+        _defender = _actors.Single(a => a.Body.Player == _now!.Incident!.Defender);
+    }
+
+    // ---------------------------------------------------------------- Steps and the camera
+
+    public void Go(Step step, bool cut = false)
+    {
+        Step = step;
+        StepClock = 0;
+        switch (step)
+        {
+            case Step.Title: View(new(9, 3.6f, 9), Vector3.Up * 1.2f, 40); break;
+            case Step.Stand: View(new(0, 21.5f, 49), new(0, 0, 11.4f), 23.5f); break;
+            case Step.Run or Step.Kick:
+                (_act, Again, _struck) = (0, false, false);
+                RefereeAt = _refereeFrom = step == Step.Run ? RunUp : RefereeAt;
+                Closer(_now!.Level == SightLevel.Sharp ? 8.5f : 12.5f);
+                break;
+            case Step.Decide: Gather(); break;
+            case Step.Card: ShowReferee(); break;
+            case Step.Replay or Step.Truth:
+                (_act, Again, _struck) = (0.3f, false, false);
+                _past.Clear();
+                RefereeAt = _now!.Place.World(_now.Stance.Position); // Back where she was, and out of the way.
+                SideOn(step == Step.Truth ? 6.2f : 5.4f);
+                break;
+            case Step.After: ShowReferee(); break;
+            case Step.Report:
+                RefereeAt = new(0, 0, 52.5f);
+                Stance = new(new(0, 52.5), new(0, 60));
+                View(new(2.7f, 2.2f, 60), new(2.7f, 0.75f, 52.5f), 34);
+                break;
+        }
+        if (cut) (_eye, _look, _camera.Fov) = (_eyeGoal, _lookGoal, _fovGoal);
+        PoseEverybody();
+    }
+
+    private void View(Vector3 eye, Vector3 look, float fov) => (_eyeGoal, _lookGoal, _fovGoal) = (eye, look, fov);
+
+    /// <summary>In open play she runs these last few metres while the camera comes down.</summary>
+    private Vector3 RunUp
+    {
+        get
+        {
+            var at = _now!.Place.World(_now.Stance.Position);
+            return at + (at - Middle).Normalized() * 5 + Vector3.Right * 2;
+        }
+    }
+
+    /// <summary>
+    /// Looks at the two players from the side, on the referee's half of it. If the rules say it was seen, the
+    /// picture has to show it. The angle never depends on what really happened.
+    /// </summary>
+    private void Closer(float distance)
+    {
+        var towards = (_now!.Place.World(_now.Stance.Position) - Middle).Normalized();
+        var side = SideOf();
+        if (side.Dot(towards) < 0) side = -side;
+        var way = (side + towards * 0.35f).Normalized();
+        if (way.Z < -0.2f) way = side.Z < 0 ? -side : side; // Never from behind the goal.
+        View(Middle + way * distance * 0.88f + Vector3.Up * distance * 0.45f, Middle + Vector3.Up * 0.75f, 34);
+    }
+
+    private Vector3 SideOf()
+    {
+        var line = (_attacker!.Home - _defender!.Home).Normalized();
+        return new(line.Z, 0, -line.X);
+    }
+
+    /// <summary>Close and level, where the contact can't hide.</summary>
+    private void SideOn(float distance)
+    {
+        var side = SideOf();
+        if (side.Z < 0) side = -side;
+        View(Middle + side * distance + Vector3.Up * distance * 0.42f, Middle + Vector3.Up * 0.75f, 36);
+    }
+
+    private void ShowReferee()
+    {
+        RefereeAt = _refereeGoal; // A replay may have moved her.
+        var front = ((_attacker!.Goal + _defender!.Goal) / 2 - RefereeAt).Normalized();
+        var side = new Vector3(front.Z, 0, -front.X);
+        if (side.Z < 0) side = -side;
+        View(RefereeAt + front * 3.4f + side * 4.4f + Vector3.Up * 2.9f, RefereeAt + front * 0.8f + Vector3.Up * 1.1f, 38);
+    }
+
+    /// <summary>The referee arrives, and so does everybody else.</summary>
+    private void Gather()
+    {
+        foreach (var actor in _actors) actor.Left = actor.Pose;
+        var at = _now!.Place.World(_now.Stance.Position);
+        var back = at - Middle;
+        back = back.Length() < 0.5f ? Vector3.Back : back.Normalized();
+        if (back.Z < 0.2f) back = new Vector3(back.X, 0, 0.6f).Normalized();
+        _refereeFrom = RefereeAt = at;
+        _refereeGoal = Middle + back * 1.7f;
+        void Place(Actor actor, float degrees, float radius) => actor.Goal = _refereeGoal - back.Rotated(Vector3.Up, Mathf.DegToRad(degrees)) * radius;
+        Place(_attacker!, -24, 1.9f);
+        Place(_defender!, 24, 1.9f);
+        var others = _actors.Where(a => a != _attacker && a != _defender && a.Home.Z > 1.2f).OrderBy(a => a.Home.DistanceTo(Middle)).ToList();
+        if (_now.Incident!.Situation.AdvantageOn)
+        {
+            // Anybody can see it: a team-mate is away with the ball.
+            _runner = others.LastOrDefault(a => a.Body.Player.Side == _attacker!.Body.Player.Side);
+            if (_runner is not null)
+            {
+                others.Remove(_runner);
+                _runner.Goal = Middle - back * 5.5f + new Vector3(back.Z, 0, -back.X) * 3.6f;
+            }
+        }
+        others = others.Take(4).ToList();
+        foreach (var degrees in new float[] { -62, 62, -3, 96 }.Take(others.Count))
+        {
+            var spot = _refereeGoal - back.Rotated(Vector3.Up, Mathf.DegToRad(degrees)) * 2.6f;
+            var nearest = others.MinBy(o => o.Home.DistanceTo(spot))!;
+            others.Remove(nearest);
+            Place(nearest, degrees, Mathf.Abs(degrees) < 10 ? 3.1f : 2.5f);
+        }
+        var side = new Vector3(back.Z, 0, -back.X);
+        View(_refereeGoal + back * 5.4f + side * 1.5f + Vector3.Up * 3.7f, _refereeGoal - back * 0.9f + Vector3.Up * 0.55f, 39);
+    }
+
+    /// <summary>Jumps to the end of whatever is being shown.</summary>
+    public void Skip()
+    {
+        if (Step == Step.Watch) Shown?.Invoke();
+        else StepClock += 10;
+    }
+
+    // ---------------------------------------------------------------- From the screen to the pitch and back
+
+    public Vector2 Pixel(Vector3 at) => _camera.UnprojectPosition(at);
+    public Vector2 Pixel(Spot spot) => Pixel(_now!.Place.World(spot));
+    public bool Behind(Vector3 at) => _camera.IsPositionBehind(at);
+
+    /// <summary>The spot under the mouse, or null if it points at the sky.</summary>
+    public Spot? SpotUnder(Vector2 pixel)
+    {
+        var (from, along) = (_camera.ProjectRayOrigin(pixel), _camera.ProjectRayNormal(pixel));
+        return along.Y > -0.01f || _now is null ? null : _now.Place.SpotOf(from - along * (from.Y / along.Y));
+    }
+
+    public Restart? PlayerUnder(Vector2 pixel)
+    {
+        float Distance(Actor a) => Pixel(a.Rig.Middle).DistanceTo(pixel);
+        var (a, d) = (Distance(_attacker!), Distance(_defender!));
+        var reach = Pixel(_attacker!.Rig.HeadTop).DistanceTo(Pixel(_attacker.Rig.HeadTop with { Y = 0 })) * 0.6f;
+        return Mathf.Min(a, d) > reach ? null : a < d ? Restart.FoulByAttacker : Restart.FoulByDefender;
+    }
+
+    // ---------------------------------------------------------------- Every frame
+
+    public void Tick(double delta)
+    {
+        _clock += delta;
+        StepClock += delta;
+        if (Step == Step.Title)
+        {
+            var turn = 0.55f * Mathf.Sin((float)_clock * 0.12f) + 0.3f;
+            var centre = _now!.Place.Centre;
+            View(centre + new Vector3(Mathf.Sin(turn) * 12.5f, 3.8f, Mathf.Cos(turn) * 12.5f), centre + new Vector3(0, 1.9f, 0), 40);
+        }
+        if (Step == Step.Run) RefereeAt = _refereeFrom.Lerp(_now!.Place.World(_now.Stance.Position), Mathf.Clamp((float)StepClock / 1.5f, 0, 1));
+        if (Step == Step.Decide) RefereeAt = _refereeFrom.Lerp(_refereeGoal, Mathf.SmoothStep(0, 1, Mathf.Clamp((float)StepClock / 1.1f, 0, 1)));
+        if (Acting_) Act(delta);
+        if (Impact is { } hit) Impact = hit.Age > 0.3f ? null : (hit.At, hit.Age + (float)delta);
+
+        // The drawing changes a few times a second. The camera never waits for it.
+        if ((_redrawClock += delta) >= 1 / RedrawsPerSecond) (_redrawClock, _redraws) = (0, _redraws + 1);
+        if ((_poseClock += delta) >= (Acting_ || Step is Step.Run or Step.Kick ? 1 / 24.0 : 1 / 12.0))
+        {
+            _poseClock = 0;
+            PoseEverybody();
+        }
+
+        var ease = 1 - Mathf.Exp((float)-delta * (Step is Step.Stand or Step.Aim or Step.Run ? 3 : 4.5f));
+        (_eye, _look) = (_eye.Lerp(_eyeGoal, ease), _look.Lerp(_lookGoal, ease));
+        _camera.Fov = Mathf.Lerp(_camera.Fov, _fovGoal, ease);
+        _camera.LookAtFromPosition(_eye, _look, new Vector3(0.05f, 1, 0).Normalized()); // Slightly crooked, on purpose.
+        _closeness = Mathf.Lerp(_closeness, Step is Step.Stand or Step.Aim ? 0.6f : 1, ease);
+        _shownHeat = Mathf.Lerp(_shownHeat, Heat / 100, 1 - Mathf.Exp((float)-delta * 3));
+        _shownBig = Mathf.MoveToward(_shownBig, BigCall ? 1 : 0, (float)delta * 2.2f);
+        _light = Mathf.MoveToward(_light, Gathered || Step is Step.Truth or Step.Replay or Step.Report ? 1 : 0, (float)delta * 1.5f);
+        _excite = Mathf.Lerp(_excite, Step == Step.Card ? 1 : Step is Step.After or Step.Replay ? 0.5f : 0.12f + 0.25f * _shownHeat, ease * 0.6f);
+        UpdateShaders();
+    }
+
+    private void Act(double delta)
+    {
+        if ((_freeze -= delta) > 0) return;
+        _act += (float)delta * (Again || Step != Step.Watch ? 0.4f : 1);
+        var challenge = _now!.Incident!.Situation.Kind == IncidentKind.Challenge;
+        if (!_struck && _act >= (challenge ? Acting.Contact : 1.4f))
+        {
+            _struck = true;
+            // The same freeze and burst whatever really happened, so they give nothing away.
+            if (Step != Step.Watch || _now.Level != SightLevel.Unseen)
+            {
+                _freeze = 0.22;
+                if (challenge) Impact = (_defender!.Rig.FootTip, 0);
+            }
+        }
+        if (_act < Acting.Length) return;
+        if (Step == Step.Truth)
+        {
+            if (_act > Acting.Length + 0.5f) { (_act, _struck) = (0.55f, false); _past.Clear(); }
+        }
+        else if (Step == Step.Watch && _now.Level == SightLevel.Sharp && !Again)
+        {
+            (_act, Again, _struck) = (0.55f, true, false);
+            _past.Clear();
+            Closer(6);
+        }
+        else Shown?.Invoke();
+    }
+
+    // ---------------------------------------------------------------- Movement
+
+    private void PoseEverybody()
+    {
+        var time = (float)_clock;
+        _cloth.Visible = _cardProp.Visible = false;
+        _ball.Visible = _ballShadow.Visible = _now is not null;
+        if (_now is { } now)
+        {
+            var corner = new Vector3(now.Scene.CornerFromLeft ? -33.6f : 33.6f, 0, 0.4f);
+            MoveBall(corner);
+            foreach (var actor in _actors) PoseActor(actor, time, corner);
+            PoseExtra(corner, time);
+            if (Acting_) PlayIncident();
+            else foreach (var ghost in _actors.SelectMany(a => a.Trail)) ghost.Hide();
+            foreach (var actor in _actors.Where(a => !Acting_ || (a != _attacker && a != _defender))) actor.Rig.Take(actor.Pose);
+            _ballShadow.Transform = new(Basis.FromScale(new(0.16f, 0.002f, 0.12f)), new(_ball.Position.X + _ball.Position.Y * 0.73f, 0.01f, _ball.Position.Z - _ball.Position.Y * 0.6f));
+        }
+        PoseReferee(time);
+    }
+
+    private IReadOnlyList<Spot> Spots => _extra is null || _now!.IsCorner ? _now!.Scene.Spots : [.. _now!.Scene.Spots, _now.Place.SpotOf(_extraHome)];
+
+    private void PoseActor(Actor actor, float time, Vector3 corner)
+    {
+        var seen = Gathered ? actor.Goal.DistanceTo(RefereeAt) < LightRadius : Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[actor.Index];
+        actor.Rig.Show(seen || actor == _runner ? Drawn.Seen : Drawn.Unseen);
+        if (Gathered && actor == _runner)
+        {
+            var going = actor.Home + (actor.Goal - actor.Home) * Mathf.Min(1, (float)StepClock / 1.3f + (Step == Step.Decide ? 0 : 1));
+            actor.Pose = Acting.Run(going, Facing(actor.Home, actor.Goal), time * 9);
+        }
+        else if (Gathered && actor.Goal != actor.Home) actor.Pose = Complain(actor, time);
+        else if (Step == Step.Run)
+        {
+            // Everybody is already moving when we join them.
+            var from = actor.Home + new Vector3(Mathf.Sin(actor.Index * 2.4f), 0, Mathf.Cos(actor.Index * 2.4f)) * 3.2f;
+            var t = Mathf.Clamp((float)StepClock / 1.45f, 0, 1);
+            var yaw = actor == _attacker || actor == _defender ? Facing(_defender!.Home, _attacker!.Home) : Facing(from, actor.Home);
+            if (actor == _attacker || actor == _defender) from = actor.Home - (_attacker!.Home - _defender!.Home).Normalized() * 3.4f;
+            actor.Pose = Acting.Run(from.Lerp(actor.Home, t), yaw, time * 10 + actor.Index);
+        }
+        else actor.Pose = Wait(actor, time, corner);
+    }
+
+    private Pose Complain(Actor actor, float time)
+    {
+        var yaw = Facing(actor.Goal, RefereeAt);
+        var protest = Acting.Protest(actor.Goal, yaw, time, actor.Index, _shownHeat);
+        if (Step == Step.After && actor.Body.Player == SentOff)
+        {
+            // The long walk.
+            var away = (actor.Goal - RefereeAt).Normalized();
+            return Acting.Run(actor.Goal + away * Mathf.Min(9, (float)StepClock * 1.3f), Facing(Vector3.Zero, away), time * 5) with { Head = new(0.5f, 0, 0) };
+        }
+        var from = actor.Left.Root;
+        var t = Step == Step.Decide ? Mathf.Clamp(((float)StepClock - 0.1f * (actor.Index % 4)) / 1.0f, 0, 1) : 1;
+        if (t >= 1) return protest;
+        if (from.DistanceTo(actor.Goal) < 0.5f) return actor.Left.To(protest, t);
+        return t < 0.35f ? actor.Left.To(Acting.Crouch(from, Facing(from, actor.Goal)), t / 0.35f)
+            : Acting.Run(from.Lerp(actor.Goal, (t - 0.35f) / 0.65f), Facing(from, actor.Goal), time * 11);
+    }
+
+    private Pose Wait(Actor actor, float time, Vector3 corner)
+    {
+        var ball = _ball.Position with { Y = 0 };
+        if (!_now!.IsCorner)
+        {
+            var yaw = Facing(actor.Home, ball.DistanceTo(actor.Home) > 0.3f ? ball : RefereeAt);
+            var stand = Acting.Stand(actor.Home, yaw, time, actor.Index);
+            return Acting_ ? stand with { Hip = 0.84f, Pelvis = new(0.2f, 0, 0) } : stand;
+        }
+        // Watching the corner taker, with a jostle for anyone who is marked.
+        var pose = Acting.Stand(actor.Home, Facing(actor.Home, corner), time, actor.Index);
+        var partner = _actors.Where(a => a != actor).MinBy(a => a.Home.DistanceTo(actor.Home))!;
+        if (partner.Home.DistanceTo(actor.Home) < 1.3f)
+        {
+            var along = (partner.Home - actor.Home).Normalized();
+            pose = pose with { Yaw = Mathf.LerpAngle(pose.Yaw, Facing(actor.Home, partner.Home), 0.35f), Hip = 0.84f, Pelvis = pose.Pelvis + new Vector3(0.14f, 0, 0), Root = actor.Home + along * Mathf.Sin(time * 5 + actor.Index) * 0.03f,
+                HandR = new(-0.2f, -0.1f, 0.38f), HandL = new(0.3f, -0.28f, 0.1f) };
+        }
+        if (actor.Home.Z < 1.5f) pose = Guard(pose, actor.Home, new(corner.X * 0.3f, 0, 8));
+        if (!Acting_) return pose;
+        var jump = actor.Home.DistanceTo(_attacker!.Home) < 6 && _act is > 1 and < 2 ? Mathf.Max(0, Mathf.Sin((_act - 1.0f - actor.Index % 3 * 0.1f) * 3.6f)) : 0;
+        return (pose with { Yaw = Facing(actor.Home, ball) }).To(Acting.Leap(actor.Home, Facing(actor.Home, ball), 1.15f), jump);
+    }
+
+    private static Pose Guard(Pose pose, Vector3 at, Vector3 watching) =>
+        pose with { Yaw = Facing(at, watching), Hip = 0.8f, HandL = new(0.38f, -0.02f, 0.25f), HandR = new(-0.38f, -0.02f, 0.25f) };
+
+    private void PoseExtra(Vector3 corner, float time)
+    {
+        if (_extra is null) return;
+        var left = corner.X < 0;
+        if (_now!.IsCorner)
+        {
+            _extra.Show(Drawn.Seen);
+            _extra.Take(Step == Step.Kick ? Acting.Run(corner, left ? 1.3f : -1.3f, 5) : Acting.Stand(corner - new Vector3(left ? 0.9f : -0.9f, 0, 0), left ? 1.4f : -1.4f, time));
+            return;
+        }
+        _extra.Show(!Gathered && (Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[^1]) ? Drawn.Seen : Drawn.Unseen);
+        _extra.Take(Guard(Acting.Stand(_extraHome, 0, time, 4), _extraHome, _ball.Position with { Y = 0 }));
+    }
+
+    /// <summary>Where the ball comes in from: the corner flag, or somebody's pass.</summary>
+    private Vector3 BallFrom
+    {
+        get
+        {
+            var towards = _now!.IsCorner ? new Vector3(_now.Scene.CornerFromLeft ? -34 : 34, 0, 0) - Middle : (_defender!.Home - _attacker!.Home).Rotated(Vector3.Up, 0.9f);
+            return Middle + towards.Normalized() * 9 + Vector3.Up * (_now.IsCorner ? 4.2f : 0.8f);
+        }
+    }
+
+    private void MoveBall(Vector3 corner)
+    {
+        if (_attacker is null) _ball.Position = corner + new Vector3(0, 0.15f, 0.3f);
+        else if (Step is Step.Run or Step.Title) _ball.Position = BallFrom with { Y = 0.15f };
+        else if (Step == Step.Kick)
+        {
+            var t = Mathf.Clamp((float)StepClock / 1.1f, 0, 1);
+            _ball.Position = corner.Lerp(BallFrom, t) + Vector3.Up * Mathf.Sin(t * Mathf.Pi) * 2.5f;
+        }
+        else if (Gathered && _runner is { } runner)
+            _ball.Position = runner.Pose.Root + (runner.Goal - runner.Home).Normalized() * 0.7f + Vector3.Up * 0.15f;
+        else if (Gathered && _ball.Position.Y > 0.2f) _ball.Position = _ball.Position with { Y = 0.15f };
+    }
+
+    private void PlayIncident()
+    {
+        var (attacker, defender) = (_attacker!, _defender!);
+        var incident = _now!.Incident!;
+        var hidden = Step == Step.Watch && _now.Level == SightLevel.Unseen;
+        var time = Mathf.Min(_act, Acting.Length + 0.5f);
+        var now = hidden
+            ? Acting.Unseen(attacker.Home, defender.Home, BallFrom, time)
+            : Acting.Act(incident.Truth.Id, incident.Situation.Kind, attacker.Home, defender.Home, BallFrom, time);
+        if (hidden) foreach (var actor in new[] { attacker, defender }) actor.Rig.Show(Drawn.Unseen);
+        (attacker.Pose, defender.Pose) = (now.Attacker, now.Defender);
+        _ball.Position = now.Ball;
+
+        var (holder, held) = now.AttackerHolds ? (attacker, defender) : (defender, attacker);
+        held.Rig.Take(held.Pose);
+        if (now.Holding) Hold(holder, held, now);
+        else holder.Rig.Take(holder.Pose);
+
+        // Chalk outlines of where they just were.
+        if (_freeze <= 0) _past.Add((now.Attacker, now.Defender));
+        for (var i = 0; i < 2; i++)
+        {
+            var index = _past.Count - 1 - (i + 1) * 3;
+            if (hidden || index < 0 || _act is < 0.9f or > 2.1f)
+            {
+                attacker.Trail[i].Hide();
+                defender.Trail[i].Hide();
+                continue;
+            }
+            foreach (var (actor, pose) in new[] { (attacker, _past[index].Attacker), (defender, _past[index].Defender) })
+            {
+                actor.Trail[i].Take(pose);
+                actor.Trail[i].Show(Drawn.Ghost);
+            }
+        }
+    }
+
+    private void Hold(Actor holder, Actor held, Moment3D now)
+    {
+        var shirt = now.AttackerHolds ? held.Rig.Front : held.Rig.Back;
+        var away = (holder.Pose.Root - held.Pose.Root) with { Y = 0 };
+        holder.Rig.Take(holder.Pose, shirt + away.Normalized() * (0.04f + now.Stretch) + Vector3.Down * now.Stretch * 0.15f);
+        if (now.Stretch <= 0.03f) return;
+        var pull = holder.Rig.RightHand - shirt;
+        var up = pull.Normalized();
+        var x = up.Cross(Vector3.Up).Normalized();
+        _cloth.Visible = true;
+        _cloth.Transform = new(new Basis(x, up * pull.Length(), x.Cross(up)), shirt + pull / 2);
+        var material = (ShaderMaterial)_cloth.MaterialOverride;
+        material.SetShaderParameter("colour_number", held.Body.Player.Side == Side.Home ? 3f : 4f);
+        material.SetShaderParameter("part", (float)Rig.Part(held.Index, 2));
+    }
+
+    private void PoseReferee(float time)
+    {
+        var target = Gathered ? (_attacker!.Goal + _defender!.Goal) / 2 : Step == Step.Report ? _eyeGoal : _now!.Place.World(Stance.LookAt);
+        var yaw = Facing(RefereeAt, target);
+        var stand = Acting.Stand(RefereeAt, yaw, time, 5) with { HandL = new(0.2f, -0.36f, 0.05f) };
+        var decision = _now?.Decision ?? default;
+        var pose = Step switch
+        {
+            Step.Run when StepClock < 1.5 => Acting.Run(RefereeAt, yaw, time * 11),
+            Step.Aim => stand with { HandR = new(-0.02f, -0.12f, 0.5f) },
+            Step.Run or Step.Kick or Step.Watch => stand with { Hip = 0.8f, Pelvis = new(0.3f, 0, 0), Head = new(-0.25f, 0, 0), HandL = new(0.12f, -0.38f, 0.28f), HandR = new(-0.12f, -0.38f, 0.28f) },
+            Step.Decide when StepClock < 1.1 && _refereeFrom.DistanceTo(_refereeGoal) > 1 => Acting.Run(RefereeAt, Facing(_refereeFrom, _refereeGoal), time * 11),
+            Step.Decide when BigCall => stand with { HandR = new(-0.16f, 0.1f, 0.2f), HandL = new(0.34f, -0.1f, 0.1f), Chest = new(-0.12f, 0, 0) },
+            Step.Card or Step.After when decision.Card != Card.None => stand with { HandR = new(-0.06f, 0.52f, 0.12f), Chest = new(-0.06f, 0, 0), HandL = new(0.16f, -0.3f, 0.12f) },
+            Step.Card or Step.After when decision.Restart is Restart.PlayOn or Restart.Advantage =>
+                stand with { HandL = new(0.34f, 0.12f + Mathf.Sin(time * 7) * 0.12f, 0.32f), HandR = new(-0.34f, 0.12f + Mathf.Sin(time * 7) * 0.12f, 0.32f) },
+            Step.Card or Step.After => stand with { HandR = new(-0.3f, 0.05f, 0.42f) },
+            _ => stand,
+        };
+        if (Step == Step.Card) pose = stand.To(pose, Mathf.SmoothStep(0.1f, 0.4f, (float)StepClock));
+        _referee.Take(pose);
+        if (Step is not (Step.Card or Step.After) || decision.Card == Card.None || (Step == Step.Card && StepClock < 0.15)) return;
+        _cardProp.Visible = true;
+        ((ShaderMaterial)_cardProp.MaterialOverride).SetShaderParameter("colour_number", decision.Card == Card.Yellow ? 7f : 8f);
+        _cardProp.Transform = new(new Basis(Vector3.Up, yaw), _referee.RightHand + Vector3.Up * 0.13f);
+    }
+
+    // ---------------------------------------------------------------- Shaders
+
+    private void UpdateShaders()
+    {
+        // The size the picture is really drawn at, which is smaller than the window in fast mode.
+        var visible = GetViewport().GetVisibleRect().Size;
+        var window = GetWindow().ContentScaleMode == Window.ContentScaleModeEnum.Viewport ? visible : GetWindow().Size;
+        var shrink = Mathf.Min(1, 1080f / Mathf.Max(1, window.Y)); // On a 4K screen the drawing stays at 1080 lines.
+        var size = new Vector2I(Mathf.Max(2, (int)(window.X * shrink)), Mathf.Max(2, (int)(window.Y * shrink)));
+        if (_data.Size != size) _data.Size = size;
+        _dataCamera.GlobalTransform = _camera.GlobalTransform;
+        _dataCamera.Fov = _camera.Fov;
+
+        var sight = new float[256];
+        var (from, width) = (0f, Mathf.Tau);
+        var centre = RefereeAt;
+        if (Gathered || _now is null || Step is Step.Truth or Step.Replay)
+        {
+            // Everybody is standing in front of her now: a pool of light instead of a cone.
+            Array.Fill(sight, LightRadius * Mathf.SmoothStep(0, 1, _light));
+            if (Step is Step.Truth or Step.Replay) centre = Middle;
+        }
+        else
+        {
+            var area = _sight.AreaInView(Stance, Spots, 255);
+            for (var i = 0; i < 256; i++) sight[i] = (float)area[i + 1].DistanceTo(Stance.Position);
+            var (at, look) = (_now.Place.World(Stance.Position), _now.Place.World(Stance.LookAt));
+            width = Mathf.DegToRad((float)rules.Sight.ConeDegrees);
+            from = Mathf.Atan2(look.Z - at.Z, look.X - at.X) - width / 2;
+            centre = at;
+        }
+        var swirl = _attacker is null || Step is Step.Stand or Step.Aim ? _now is null ? RefereeAt : new(0, 0, 9) : Middle;
+        _pitch.SetShaderParameter("sight", sight);
+        _pitch.SetShaderParameter("referee", new Vector2(centre.X, centre.Z));
+        _pitch.SetShaderParameter("cone_from", from);
+        _pitch.SetShaderParameter("cone_width", width);
+        _pitch.SetShaderParameter("cone_on", ShowCone ? 1f : 0f);
+        _pitch.SetShaderParameter("heat", _shownHeat);
+        _pitch.SetShaderParameter("redraw", (float)(_redraws % 97));
+        _pitch.SetShaderParameter("big_call", _shownBig);
+        _pitch.SetShaderParameter("centre", new Vector2(swirl.X, swirl.Z));
+        _crowd.SetShaderParameter("heat", _shownHeat);
+        _crowd.SetShaderParameter("excite", _excite);
+
+        foreach (var actor in _actors) _anchors[actor.Index] = Anchor(actor.Rig.Middle);
+        if (_extra is not null) _anchors[ExtraIndex] = Anchor(_extra.Middle);
+        (_anchors[RefIndex], _anchors[BallIndex]) = (Anchor(_referee.Middle), Anchor(_ball.Position));
+        Ink.SetShaderParameter("anchors", _anchors);
+        Ink.SetShaderParameter("pixels", new Vector2(size.X, size.Y));
+        Ink.SetShaderParameter("closeness", _closeness);
+        Ink.SetShaderParameter("redraw", (float)(_redraws % 97));
+        Vector2 Anchor(Vector3 at) => _camera.IsPositionBehind(at) ? Vector2.Zero : _camera.UnprojectPosition(at) * (size.Y / visible.Y);
+    }
+}

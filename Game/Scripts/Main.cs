@@ -1,230 +1,219 @@
 namespace BlameTheRef.Game;
 
-/// <summary>Moves the match along, one page at a time. It asks the rules everything and decides nothing.</summary>
-public sealed partial class Main : Control
+/// <summary>Moves the match along. It asks the rules everything and decides nothing.</summary>
+internal sealed partial class Main : Node3D
 {
     private readonly GameData _data = GameData.LoadDefault();
-    private readonly AudioStreamPlayer _whistlePlayer = new() { VolumeDb = -12 }, _crowdPlayer = new() { VolumeDb = -8 };
-    private Match _match = null!;
-    private ulong _seed;
-    private bool _allTools;
-    private Hud.Numbers _shown;
-    private Control _page = null!;
+    private readonly AudioStreamPlayer _whistle = new() { VolumeDb = -12 }, _crowd = new() { VolumeDb = -8 }, _murmur = new() { VolumeDb = -24 };
+    private Overlay _overlay = null!;
+    private Spot _hover, _picked;
+    private ulong _slowSince;
+    private int _slowFrames;
 
-    // What is on screen now, for the automatic player.
-    internal Match Match => _match;
-    internal PitchView? Pitch { get; private set; }
-    internal IncidentView? Incident { get; private set; }
-    internal CallPanel? Calls { get; private set; }
-    internal Button? Next { get; private set; }
-    internal Button? ExtraTools { get; private set; }
-    internal Button? Linesman { get; private set; }
-    internal LineEdit? Number { get; private set; }
+    public GameData Data => _data;
+    public Stage Stage { get; private set; } = null!;
+    public Match Match { get; private set; } = null!;
+    public Step Step => Stage.Step;
+    public ulong Seed { get; private set; } = (ulong)Random.Shared.Next(1, 100_000);
+    public bool ExtraTools { get; private set; }
+
+    /// <summary>What has happened so far. The last one is what is on the pitch.</summary>
+    public List<Happening> Happenings { get; } = [];
+    public Happening Now => Happenings[^1];
+    public int? Reviewing { get; private set; }
+
+    // The numbers on show, which wait for the reaction before they change.
+    public int Authority { get; private set; }
+    public int Nerve { get; private set; }
+    public int LegsLeft { get; private set; }
+
+    // The call being put together.
+    public Restart? Blamed { get; private set; }
+    public HashSet<int> Raised { get; } = [];
+    public int? Kept { get; private set; }
+    public bool BigCall { get; private set; }
+    public Decision? LinesmanSays { get; private set; }
+    public CallResult? Result { get; private set; }
+    public bool WasBigCall { get; private set; }
+    public IReadOnlyList<string> News { get; private set; } = [];
+
+    public string? Blocked { get; private set; }
+    public int LegsNeeded => Match.LegsTo(Step == Step.Stand ? _hover : _picked);
+
+    public Delivery Delivery => new(
+        Match.Hand.Where((_, i) => BigCall || Raised.Contains(i)).Select(t => t.Id).ToList(),
+        BigCall || Kept is null ? null : Match.Hand[Kept.Value].Id, BigCall);
 
     public override void _Ready()
     {
-        AddChild(_whistlePlayer);
-        AddChild(_crowdPlayer);
-        _seed = (ulong)Time.GetUnixTimeFromSystem() % 100_000;
-        ShowKickOff();
-        if (AutoPlay.IsWanted) AddChild(new AutoPlay(this));
+        Stage = new Stage(_data);
+        AddChild(Stage);
+        Stage.Shown += Watched;
+        var layer = new CanvasLayer();
+        AddChild(layer);
+        var paper = new ColorRect { Material = Stage.Ink, MouseFilter = Control.MouseFilterEnum.Ignore };
+        paper.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(paper);
+        _overlay = new Overlay(this);
+        _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(_overlay);
+        foreach (var player in new[] { _whistle, _crowd, _murmur }) AddChild(player);
+        _murmur.Stream = Sounds.Murmur();
+        _murmur.Play();
+        ShowTitle();
+        if (AutoPlay.IsWanted) AddChild(new AutoPlay(this, _overlay));
     }
 
-    internal Control NewPage(Color? background = null)
+    public override void _ExitTree()
     {
-        _page?.QueueFree();
-        (Pitch, Incident, Calls, Next, ExtraTools, Linesman, Number) = (null, null, null, null, null, null, null);
-        _page = new Control { MouseFilter = MouseFilterEnum.Pass };
-        AddChild(_page);
-        _page.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        new ColorRect { Color = background ?? Palette.Panel, MouseFilter = MouseFilterEnum.Ignore }.At(_page, 0, 0, 1280, 720);
-        return _page;
+        Rig.Forget();
+        // Godot complains if C# still holds on to its things when the game closes.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
 
-    private Hud AddHud(Control page)
+    private void Go(Step step, bool cut = false)
     {
-        var now = Hud.Numbers.Of(_match);
-        var hud = new Hud(_data, _shown, now).At(page, 0, 0, 1280, 62);
-        _shown = now;
-        return hud;
-    }
-
-    private Button AddNext(Control page, string text, Action pressed, float x = 1060, float y = 636, float width = 204)
-    {
-        var button = Ui.Button(text, 20, primary: true).At(page, x, y, width, 60);
-        button.Pressed += pressed;
-        return Next = button;
+        Stage.Go(step, cut);
+        _overlay.Refresh();
     }
 
     // ---------------------------------------------------------------- Before the match
 
-    private void ShowKickOff()
+    private void SetUp(ulong seed)
     {
-        var page = NewPage(Palette.Ink);
-        new ColorRect { Color = Palette.Yellow }.At(page, 0, 0, 18, 720);
-        Ui.Text("BLAME THE REF", 64).At(page, 60, 30, 800, 80);
-        Ui.Text($"{_data.Referee.Name}, retired PE teacher, takes charge of {_data.Teams.Home.Name} v {_data.Teams.Away.Name}.", 20, Palette.Faint).At(page, 64, 116, 1100, 30);
-
-        var x = 60f;
-        foreach (var side in new[] { Side.Home, Side.Away })
-        {
-            var team = _data.Teams.Of(side);
-            var sheet = Ui.Panel(Palette.Panel).At(page, x, 176, 400, 210);
-            new ColorRect { Color = Palette.Kit(side) }.At(sheet, 0, 0, 400, 8);
-            Ui.Text($"{team.Name} ({side.ToString().ToLowerInvariant()})", 22).At(sheet, 20, 22, 360, 30);
-            Ui.Text(string.Join("\n\n", team.Notes), 17, Palette.Faint, wrap: true).At(sheet, 20, 62, 360, 130);
-            x += 420;
-        }
-
-        var how = Ui.Panel(Palette.Panel).At(page, 60, 406, 820, 286);
-        Ui.Text("HOW IT WORKS", 16, Palette.Yellow).At(how, 20, 14, 400, 24);
-        Ui.Text("\u2022 Eight incidents. Watch each one, then make a call.\n"
-            + "\u2022 At corners, pick where to stand and where to look. Bodies block your view. Moving costs Legs.\n"
-            + "\u2022 Every call costs Authority and raises Heat. Going against the home side costs most.\n"
-            + "\u2022 Authority 0 ends the match. Heat 100 boils over and costs you 25 Authority.\n"
-            + "\u2022 Tools soften the blow and cost Nerve. Playing none earns more Nerve. So does showing a card.\n"
-            + "\u2022 Nobody tells you whether you were right until full time.\n"
-            + "\u2022 Once a match, make a BIG CALL: glory if you're right, disaster if you're not.", 17, Palette.Paper, wrap: true)
-            .At(how, 20, 42, 780, 236);
-
-        Ui.Text("Match number", 15, Palette.Faint).At(page, 940, 180, 280, 24);
-        var number = Number = new LineEdit { Text = _seed.ToString(), MaxLength = 9 }.At(page, 940, 206, 280, 44);
-        number.AddThemeFontSizeOverride("font_size", 20);
-        Ui.Text("The same number always gives the same match.", 13, Palette.Faint, wrap: true).At(page, 940, 254, 280, 40);
-        var pool = Ui.Button("", 15, toggle: true).At(page, 940, 306, 280, 48);
-        void ShowPool() => pool.Text = _allTools ? "Extra tools: ON (12 in the set)" : "Extra tools: OFF (Brenda's usual 8)";
-        pool.ButtonPressed = _allTools;
-        ShowPool();
-        pool.Toggled += on => { _allTools = on; ShowPool(); };
-        ExtraTools = pool;
-        AddNext(page, "KICK OFF", () => KickOff(ulong.TryParse(number.Text, out var seed) ? seed : _seed), 940, 612, 280);
+        Seed = seed;
+        Match = new Match(_data, seed, ExtraTools ? [.. _data.Referee.StartingTools, .. _data.Referee.Pool] : null);
+        Happenings.Clear();
+        (Authority, Nerve, LegsLeft, Reviewing) = (Match.Authority, Match.Nerve, Match.Legs, null);
+        Stage.Heat = Match.Heat;
+        Load();
     }
 
-    private void KickOff(ulong seed)
+    public void ShowTitle()
     {
-        _seed = seed;
-        _match = new Match(_data, seed, _allTools ? [.. _data.Referee.StartingTools, .. _data.Referee.Pool] : null);
-        _shown = Hud.Numbers.Of(_match);
+        SetUp(Seed);
+        Go(Step.Title, cut: true);
+    }
+
+    public void NewMatch()
+    {
+        Seed = (ulong)Random.Shared.Next(1, 100_000);
+        ShowTitle();
+    }
+
+    public void ToggleExtraTools()
+    {
+        ExtraTools = !ExtraTools;
+        _overlay.Refresh();
+    }
+
+    /// <summary>The same number and the same choices always give the same match.</summary>
+    public void KickOff(ulong seed)
+    {
+        SetUp(seed);
         Blow(0.9f);
-        ShowNextIncident();
+        Begin();
     }
 
-    private void ShowNextIncident()
+    // ---------------------------------------------------------------- From one incident to the next
+
+    private void Load()
     {
-        if (_match.IsOver) ShowReport();
-        else if (_match.Phase == Phase.Positioning) ShowPositioning();
-        else ShowIncident();
+        var corner = Match.Phase == Phase.Positioning;
+        var place = corner ? Placement.Corner : Placement.OpenPlay(Match.Scene, Match.Current!.Situation.InBox, (int)(Seed % 100_000) * 8 + Match.CallsMade);
+        Happenings.Add(new(Match.Scene, place, Match.CallsMade));
+        if (!corner) Witness();
+        (Result, Blamed, Kept, BigCall, LinesmanSays, News) = (null, null, null, false, null, []);
+        Raised.Clear();
+        Stage.Load(Now, Match.Sight);
     }
 
-    // ---------------------------------------------------------------- Corners
+    /// <summary>Something has happened, and the rules say how much of it was seen.</summary>
+    private void Witness() => (Now.Incident, Now.Stance, Now.Level) = (Match.Current!, Match.Stance!, Match.SightLevel);
 
-    private void ShowPositioning()
+    private void Begin()
     {
-        var page = NewPage();
-        AddHud(page);
-        var scene = _match.Scene;
-        var pitch = Pitch = new PitchView(_match, scene, null, _match.Heat, big: true).At(page, 0, 62, 1280, 658);
-        var attackers = _data.Teams.Of(scene.Attackers);
-        var box = Ui.Panel(Palette.Ink with { A = 0.88f }).At(page, 14, 566, 396, 140);
-        box.MouseFilter = MouseFilterEnum.Ignore;
-        Ui.Text($"CORNER TO {attackers.Name.ToUpperInvariant()}", 18, Palette.Kit(scene.Attackers)).At(box, 14, 8, 370, 26);
-        Ui.Text($"{attackers.Notes[0]}\nBright is what you'll see. Dotted players are hidden from you. Get within 12 metres for a sharp view.", 14, Palette.Paper, wrap: true)
-            .At(box, 14, 36, 370, 100);
-        pitch.Chosen += stance =>
-        {
-            _match.StandAt(stance);
-            var incident = _match.Current!;
-            var spot = scene.Bodies.First(b => b.Player == incident.Attacker).Spot;
-            pitch.TakeKick(spot, ShowIncident);
-        };
+        _hover = Now.Scene.RefereeStart;
+        Go(Now.IsCorner ? Step.Stand : Step.Run, cut: Now.IsCorner);
     }
 
-    // ---------------------------------------------------------------- The incident and the call
-
-    private void ShowIncident()
+    public void CarryOn()
     {
-        var page = NewPage();
-        var hud = AddHud(page);
-        var incident = _match.Current!;
-        var view = Incident = new IncidentView(incident, _match.SightLevel, _match.Heat).At(page, 16, 72, 800, 412);
-        AddSidePanel(page, incident, _match.Scene, _match.Stance!, _match.SightLevel);
-
-        var calls = Calls = new CallPanel(_data, _match, hud).At(page, 16, 498, 1248, 212);
-        view.Finished += calls.Watched;
-        calls.Called += Decide;
-
-        var linesman = Linesman = Ui.Button("Ask the linesman  (+3 Heat, right 3 times in 4)", 14).At(page, 832, 444, 432, 40);
-        linesman.Pressed += () => AskLinesman(linesman);
+        if (Match.IsOver) { ShowReport(); return; }
+        Load();
+        Begin();
     }
 
-    private void AddSidePanel(Control page, Incident incident, Scene scene, Stance stance, SightLevel sight)
+    private void Kick()
     {
-        new PitchView(_match, scene, stance, _shown.Heat, big: false).At(page, 832, 72, 432, 214).MouseFilter = MouseFilterEnum.Ignore;
-        var info = Ui.Panel(Palette.Ink).At(page, 832, 294, 432, 142);
-        Ui.Text(Words.Headline(incident, sight), 15).At(info, 14, 8, 404, 24);
-        AddName(info, incident.Attacker, 36);
-        AddName(info, incident.Defender, 60);
-        Ui.Text(Words.View(sight), 13, sight == SightLevel.Unseen ? Palette.Bad : Palette.Faint, wrap: true).At(info, 14, 90, 404, 48);
+        Match.StandAt(new(_picked, _hover));
+        LegsLeft = Match.Legs;
+        Witness();
+        Stage.Stance = Now.Stance;
+        Stage.Involve();
+        Go(Step.Kick);
     }
 
-    private void AddName(Control parent, Player player, float y)
+    private void Watched() => Go(Step == Step.Watch ? Step.Decide : Step.After);
+
+    // ---------------------------------------------------------------- The call
+
+    public void Blame(Restart? restart)
     {
-        var state = _match.Players.First(p => p.Player == player);
-        var notes = new List<string>();
-        if (state.Booked) notes.Add("booked");
-        if (state.Mood == Mood.Behaving) notes.Add("behaving");
-        if (state.Mood == Mood.WoundUp) notes.Add("wound up");
-        new ColorRect { Color = Palette.Kit(player.Side) }.At(parent, 14, y + 3, 12, 18);
-        Ui.Text(player.Name + (notes.Count > 0 ? $" ({string.Join(", ", notes)})" : ""), 15).At(parent, 34, y, 380, 24);
+        Blamed = restart;
+        _overlay.Refresh();
     }
 
-    private void AskLinesman(Button button)
+    public void ToggleTool(int index)
     {
-        var incident = _match.Current!;
-        var opinion = _match.AskLinesman();
-        button.Disabled = true;
-        button.Text = $"Linesman: \"{Words.Call(opinion, incident)}. I think.\"";
-        button.AddThemeColorOverride("font_disabled_color", Palette.Yellow);
-        Calls!.Refresh();
+        if (!Raised.Remove(index)) Raised.Add(index);
+        if (Kept == index) Kept = null;
+        _overlay.Refresh();
     }
 
-    // ---------------------------------------------------------------- The reaction
-
-    private void Decide(Decision decision, Delivery delivery)
+    public void ToggleKeep(int index)
     {
-        var (incident, scene, stance, sight, heat) = (_match.Current!, _match.Scene, _match.Stance!, _match.SightLevel, _match.Heat);
-        var legs = _match.Legs;
-        var result = _match.Decide(decision, delivery);
-        var againstHome = incident.Situation.GoesAgainst(decision.Restart) == Side.Home;
-        Blow(delivery.BigCall ? 1.4f : 0.35f);
-        _crowdPlayer.Stream = Sounds.Crowd(2.5f, Mathf.Clamp(result.Effect.Heat / 30f, 0.1f, 1));
-        _crowdPlayer.Play();
+        Kept = Kept == index ? null : index;
+        Raised.Remove(index);
+        _overlay.Refresh();
+    }
 
-        var page = NewPage(delivery.BigCall ? Palette.Ink : null);
-        AddSidePanel(page, incident, scene, stance, sight);
-        AddHud(page);
-        // A replay is the only time the truth comes out before full time.
-        var view = result.Replay is { } right
-            ? new IncidentView(incident, SightLevel.Sharp, heat, right, delivery.BigCall)
-            : new IncidentView(incident, sight, heat);
-        Incident = view.At(page, 16, 72, 800, 412);
-        if (result.Replay is null) view.FreezeAt(99);
+    public void ToggleBigCall()
+    {
+        Stage.BigCall = BigCall = !BigCall;
+        if (BigCall) Blow(0.15f);
+        _overlay.Refresh();
+    }
 
-        var panel = Ui.Panel(delivery.BigCall ? new("#3a2f08") : Palette.Ink, delivery.BigCall ? Palette.Yellow : null).At(page, 16, 498, 1030, 206);
-        Ui.Text((delivery.BigCall ? "BIG CALL: " : "") + Words.Call(decision, incident) + ".", 24, Palette.Yellow).At(panel, 20, 12, 990, 36);
-        Ui.Text(Words.Reaction(result, againstHome, _match.CallsMade), 18, wrap: true).At(panel, 20, 54, 990, 52);
-        Ui.Text($"Authority {Ui.Signed(result.Effect.Authority)}", 24, result.Effect.Authority < 0 ? Palette.Bad : Palette.Good).At(panel, 20, 112, 220, 36);
-        Ui.Text($"Heat {Ui.Signed(result.Effect.Heat)}", 24, result.Effect.Heat > 0 ? Palette.Bad : Palette.Good).At(panel, 240, 112, 200, 36);
+    public void AskLinesman()
+    {
+        LinesmanSays = Match.AskLinesman();
+        _overlay.Refresh();
+    }
 
+    public void Decide(Decision decision)
+    {
+        var legs = Match.Legs;
+        Now.Decision = decision;
+        WasBigCall = BigCall;
+        var result = Result = Match.Decide(decision, Delivery);
+        (Authority, Nerve) = (result.Authority, result.Nerve);
+        Stage.Heat = result.Flashpoint ? 100 : result.Heat;
+        Stage.SentOff = result.SentOff;
+
+        var flashpoint = _data.Match.Flashpoint;
         var news = new List<string>();
-        if (result.Flashpoint) news.Add($"FLASHPOINT: {Ui.Signed(_data.Match.Flashpoint.Authority)} more Authority, and Heat settles at {_data.Match.Flashpoint.HeatAfter}.");
-        if (result.SentOff is { } off) news.Add($"{off.Name} is sent off.");
-        if (result.Replay is not null) news.Add("The stadium screen is showing the replay.");
-        if (_match.CallsMade == _data.Match.Moments.Count / 2 && !_match.IsOver)
-            news.Add($"HALF-TIME. A sit-down and an orange: Legs {legs} to {_match.Legs}.");
-        Ui.Text(string.Join("  ", news), 16, Palette.Yellow, wrap: true).At(panel, 20, 152, 990, 48);
+        if (result.Flashpoint) news.Add($"Flashpoint! {Ui.Signed(flashpoint.Authority)} more Authority. Heat settles at {flashpoint.HeatAfter}.");
+        if (result.SentOff is { } off) news.Add($"{off.Name} is sent off");
+        if (Match.CallsMade == _data.Match.Moments.Count / 2 && !Match.IsOver)
+            news.Add($"Half-time. A sit-down and an orange: Legs {legs} to {Match.Legs}");
+        News = news;
 
-        AddNext(page, _match.IsOver ? "FULL TIME" : "CONTINUE", ShowNextIncident);
+        Blow(WasBigCall ? 1.4f : 0.35f);
+        _crowd.Stream = Sounds.Crowd(2.5f, Mathf.Clamp(result.Effect.Heat / 30f, 0.1f, 1));
+        _crowd.Play();
+        Go(Step.Card);
     }
 
     // ---------------------------------------------------------------- Full time
@@ -232,38 +221,127 @@ public sealed partial class Main : Control
     private void ShowReport()
     {
         Blow(1.6f);
-        var report = _match.Report;
-        var page = NewPage(Palette.Ink);
-        var (title, text) = Words.Verdict(report.Verdict);
-        var good = report.Verdict == Verdict.Respected;
-        new ColorRect { Color = good ? Palette.Good : Palette.Yellow }.At(page, 0, 0, 18, 720);
-        Ui.Text(title, 48, good ? Palette.Good : Palette.Yellow).At(page, 50, 18, 900, 64);
-        Ui.Text(text, 18, Palette.Paper, wrap: true).At(page, 54, 84, 780, 56);
-        Ui.Text($"Accuracy {Ui.Percent(report.Accuracy)}", 28).At(page, 900, 24, 340, 40);
-        Ui.Text($"Authority {report.Authority}", 28).At(page, 900, 62, 340, 40);
-        Ui.Text($"Accurate is {Ui.Percent(_data.Match.Ratings.Accurate)} or more. High Authority is {_data.Match.Ratings.HighAuthority} or more.", 13, Palette.Faint, wrap: true).At(page, 900, 104, 340, 40);
+        BackToReport();
+    }
 
-        Ui.Text("THE ASSESSOR'S REPORT", 15, Palette.Faint).At(page, 54, 148, 500, 24);
-        for (var i = 0; i < report.Calls.Count; i++)
+    public void BackToReport()
+    {
+        Reviewing = null;
+        Stage.Load(null, Match.Sight);
+        Go(Step.Report, cut: true);
+    }
+
+    /// <summary>Shows what really happened. The rules only hand over the report once the match is over.</summary>
+    public void Review(int index)
+    {
+        _ = Match.Report;
+        Reviewing = index;
+        Stage.Load(Happenings[index], Match.Sight);
+        Go(Step.Truth, cut: true);
+    }
+
+    // ---------------------------------------------------------------- Every frame
+
+    public override void _Process(double delta)
+    {
+        WatchTheSpeed();
+        delta = Math.Min(delta, 0.1);
+        if (Step == Step.Stand)
         {
-            var call = report.Calls[i];
-            var row = Ui.Panel(i % 2 == 0 ? Palette.Panel : Palette.PanelLight).At(page, 50, 174 + i * 55, 1190, 51);
-            var (mark, colour) = call.Score switch { 1 => ("RIGHT", Palette.Good), 0.5 => ("HALF", Palette.Yellow), _ => ("WRONG", Palette.Bad) };
-            Ui.Text($"{Hud.Minute(i + 1, _data.Match.Moments.Count)}'", 17, Palette.Faint).At(row, 14, 13, 50, 26);
-            Ui.Text(mark, 17, colour).At(row, 62, 13, 80, 26);
-            Ui.Text(call.Sight switch { SightLevel.Sharp => "sharp view", SightLevel.Seen => "in view", _ => "unseen" }, 14, Palette.Faint).At(row, 142, 15, 90, 24);
-            Ui.Text($"You gave: {Words.Call(call.Decision, call.Incident)}", 15).At(row, 236, 14, 440, 24);
-            Ui.Text(Words.Truth(call.Incident), 15, Palette.Faint).At(row, 672, 14, 510, 24);
+            Blocked = Match.WhyNotStandAt(_hover);
+            var showing = Blocked is null || Blocked.StartsWith("You don't");
+            if (showing) (Stage.RefereeAt, Stage.Stance) = (Now.Place.World(_hover), new(_hover, new(0, 6)));
+            Stage.ShowCone = Blocked is null;
+        }
+        else (Blocked, Stage.ShowCone) = (null, true);
+        if (Step == Step.Aim)
+        {
+            Stage.RefereeAt = Now.Place.World(_picked);
+            Stage.Stance = new(_picked, _picked.DistanceTo(_hover) > 0.5 ? _hover : new(0, 6));
         }
 
-        AddNext(page, "NEW MATCH", () => { _seed = (ulong)Time.GetTicksMsec() % 100_000; ShowKickOff(); }, 1000, 644, 240);
-        var again = Ui.Button($"Replay match {_seed}", 16).At(page, 760, 644, 226, 60);
-        again.Pressed += () => KickOff(_seed);
+        if (Step == Step.Run && Stage.StepClock > 1.6 || Step == Step.Kick && Stage.StepClock > 1.1) Go(Step.Watch);
+        else if (Step == Step.Card && Stage.StepClock > 2.2)
+        {
+            Stage.Heat = Result!.Heat;
+            LegsLeft = Match.Legs;
+            Go(Result.Replay is null ? Step.After : Step.Replay);
+        }
+        if (Step == Step.Decide)
+            Stage.Heat = Mathf.Clamp(Match.Heat + (_overlay.Considering?.Heat ?? 0), 0, 100); // Hovering over a call warms the pitch.
+        _murmur.VolumeDb = Mathf.Lerp(-30, -16, Stage.Heat / 100);
+        Stage.Tick(delta);
+        _overlay.QueueRedraw();
+    }
+
+    /// <summary>On a slow computer, the picture is drawn at 1280 by 720 and enlarged.</summary>
+    private void WatchTheSpeed()
+    {
+        _slowFrames++;
+        var now = Time.GetTicksMsec();
+        if (_slowSince == 0) (_slowSince, _slowFrames) = (now, 0);
+        if (now - _slowSince < 4000) return;
+        var perSecond = _slowFrames * 1000.0 / (now - _slowSince);
+        (_slowSince, _slowFrames) = (now, 0);
+        if (perSecond < 40 && now > 8000 && !AutoPlay.IsWanted && GetWindow().HasFocus()) SetFast(true);
+    }
+
+    private void SetFast(bool fast) => GetWindow().ContentScaleMode = fast ? Window.ContentScaleModeEnum.Viewport : Window.ContentScaleModeEnum.CanvasItems;
+
+    // ---------------------------------------------------------------- The mouse and the keys
+
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (input is InputEventMouseMotion motion) Point(motion.Position);
+        if (input is InputEventMouseButton { Pressed: true } click)
+        {
+            Point(click.Position);
+            if (click.ButtonIndex == MouseButton.Left) Press(click.Position);
+            if (click.ButtonIndex == MouseButton.Right) Back();
+        }
+        if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+        switch (key.Keycode)
+        {
+            case Key.Space or Key.Enter: Hurry(); break;
+            case Key.Tab: _overlay.ToggleTuning(); break;
+            case Key.F10: SetFast(GetWindow().ContentScaleMode != Window.ContentScaleModeEnum.Viewport); break;
+            case Key.F11: GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
+            case Key.Escape when GetWindow().Mode == Window.ModeEnum.Fullscreen: GetWindow().Mode = Window.ModeEnum.Windowed; break;
+        }
+    }
+
+    private void Hurry()
+    {
+        if (Step is Step.Run or Step.Card or Step.Watch && Stage.Again) Stage.Skip();
+        else if (Step == Step.After) CarryOn();
+    }
+
+    private void Point(Vector2 pixel)
+    {
+        if (Step is Step.Stand or Step.Aim && Stage.SpotUnder(pixel) is { } spot) _hover = spot;
+        if (Step == Step.Decide) _overlay.Hovered = Stage.PlayerUnder(pixel);
+    }
+
+    private void Press(Vector2 pixel)
+    {
+        if (Step == Step.Stand && Match.WhyNotStandAt(_hover) is null)
+        {
+            _picked = _hover;
+            Go(Step.Aim);
+        }
+        else if (Step == Step.Aim && _picked.DistanceTo(_hover) > 0.5) Kick();
+        else if (Step == Step.Decide && Stage.PlayerUnder(pixel) is { } restart) Blame(restart);
+    }
+
+    private void Back()
+    {
+        if (Step == Step.Aim) Go(Step.Stand);
+        if (Step == Step.Decide) Blame(null);
     }
 
     private void Blow(float seconds)
     {
-        _whistlePlayer.Stream = Sounds.Whistle(seconds);
-        _whistlePlayer.Play();
+        _whistle.Stream = Sounds.Whistle(seconds);
+        _whistle.Play();
     }
 }

@@ -1,4 +1,4 @@
-namespace BlameTheRef.ArtTest;
+namespace BlameTheRef.Game;
 
 /// <summary>
 /// A body position. Forward is +Z and left is +X. Hands are measured from the shoulders in the chest's
@@ -23,7 +23,8 @@ internal sealed class Rig
 {
     private const float Thigh = 0.43f, Shin = 0.43f, UpperArm = 0.29f, Forearm = 0.26f;
     private static readonly Vector3 Light = new(-0.55f, 0.75f, 0.45f);
-    private static readonly Shader Data = GD.Load<Shader>("res://Shaders/data.gdshader");
+    private static Shader? _data;
+    private static Shader Data => _data ??= GD.Load<Shader>("res://Shaders/data.gdshader");
     private static readonly Dictionary<string, ArrayMesh> Meshes = [];
 
     private sealed record Piece(MeshInstance3D Mesh, MeshInstance3D? Shadow, string Bone, Transform3D Local);
@@ -140,6 +141,15 @@ internal sealed class Rig
     {
         foreach (var material in _materials) material.SetShaderParameter("flag", (float)drawn);
         _node.Visible = true;
+    }
+
+    /// <summary>Lets go of the shared shapes and materials when the game closes.</summary>
+    public static void Forget()
+    {
+        foreach (var shared in Meshes.Values.Cast<IDisposable>().Concat(Shadows.Values).Append(_data).OfType<IDisposable>()) shared.Dispose();
+        Meshes.Clear();
+        Shadows.Clear();
+        _data = null;
     }
 
     public void Hide() => _node.Visible = false;

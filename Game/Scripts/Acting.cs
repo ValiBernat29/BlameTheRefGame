@@ -1,4 +1,4 @@
-namespace BlameTheRef.ArtTest;
+namespace BlameTheRef.Game;
 
 /// <summary>What the two players, the ball and the shirt are doing at one instant of an incident.</summary>
 internal readonly record struct Moment3D(Pose Attacker, Pose Defender, Vector3 Ball, float Stretch, bool AttackerHolds, bool Holding);

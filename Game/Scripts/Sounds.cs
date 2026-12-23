@@ -23,6 +23,20 @@ internal static class Sounds
         });
     }
 
+    /// <summary>The ground on a quiet afternoon. It loops.</summary>
+    public static AudioStreamWav Murmur()
+    {
+        var (low, slow) = (0f, 0f);
+        var sound = Make(6, (t, noise) =>
+        {
+            low += (noise - low) * 0.06f;
+            slow += (noise - slow) * 0.004f;
+            return (low * 0.5f + slow * 2) * (0.8f + 0.2f * Mathf.Sin(t * Mathf.Tau / 3)) * Edge(t, 6, 0.05f);
+        });
+        (sound.LoopMode, sound.LoopEnd) = (AudioStreamWav.LoopModeEnum.Forward, 6 * Rate);
+        return sound;
+    }
+
     private static float Edge(float t, float length, float fade) => Mathf.Clamp(Mathf.Min(t, length - t) / fade, 0, 1);
 
     private static AudioStreamWav Make(float seconds, Func<float, float, float> wave)

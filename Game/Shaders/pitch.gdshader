@@ -73,7 +73,10 @@ void fragment() {
 
 	// Chalk.
 	vec2 c = p + shake * 0.35;
-	float chalk = segment(c, vec2(-60, 0), vec2(60, 0));
+	float chalk = segment(c, vec2(-34, 0), vec2(34, 0));
+	chalk = min(chalk, min(segment(c, vec2(-34, 0), vec2(-34, 105)), segment(c, vec2(34, 0), vec2(34, 105))));
+	chalk = min(chalk, min(segment(c, vec2(-34, 52.5), vec2(34, 52.5)), segment(c, vec2(-34, 105), vec2(34, 105))));
+	chalk = min(chalk, abs(length(c - vec2(0, 52.5)) - 9.15));
 	chalk = min(chalk, min(segment(c, vec2(-20.15, 0), vec2(-20.15, 16.5)), segment(c, vec2(20.15, 0), vec2(20.15, 16.5))));
 	chalk = min(chalk, segment(c, vec2(-20.15, 16.5), vec2(20.15, 16.5)));
 	chalk = min(chalk, min(segment(c, vec2(-9.16, 0), vec2(-9.16, 5.5)), segment(c, vec2(9.16, 0), vec2(9.16, 5.5))));

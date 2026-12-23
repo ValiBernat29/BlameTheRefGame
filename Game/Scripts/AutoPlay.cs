@@ -1,10 +1,10 @@
 namespace BlameTheRef.Game;
 
 /// <summary>
-/// Plays a match through the real interface and saves screenshots, to check that everything works.
-/// Run with: godot --path Game -- --autoplay=FOLDER [--seed=N] [--extra] [--truths]
+/// Plays a match with real clicks, checks it as it goes and saves pictures. Run with:
+/// godot --path Game -- --autoplay=FOLDER [--seed=N] [--style=right|reds|big|tools] [--extra]
 /// </summary>
-internal sealed partial class AutoPlay(Main main) : Node
+internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
 {
     private static string? Argument(string name) => OS.GetCmdlineUserArgs()
         .Where(a => a == $"--{name}" || a.StartsWith($"--{name}=")).Select(a => a.Contains('=') ? a.Split('=', 2)[1] : "").FirstOrDefault();
@@ -12,90 +12,160 @@ internal sealed partial class AutoPlay(Main main) : Node
     public static bool IsWanted => Argument("autoplay") is not null;
 
     private readonly string _folder = Argument("autoplay")!;
+    private readonly string _style = Argument("style") ?? "right";
     private int _shots;
 
     public override async void _Ready()
     {
         try
         {
-            if (Argument("truths") is not null) await ShowTruths();
-            else await PlayMatch(ulong.Parse(Argument("seed") ?? "1"));
+            await PlayMatch(Argument("seed") ?? "1");
             GD.Print("AUTOPLAY OK");
             GetTree().Quit();
         }
         catch (Exception problem)
         {
-            GD.PrintErr($"AUTOPLAY FAILED: {problem}");
+            GD.PrintErr($"AUTOPLAY FAILED at {main.Step}: {problem}");
             GetTree().Quit(1);
         }
     }
 
-    private async Task PlayMatch(ulong seed)
+    private async Task PlayMatch(string seed)
     {
-        await Shot("kickoff");
-        if (Argument("extra") is not null) await Click(main.ExtraTools!);
-        main.Number!.Text = seed.ToString();
-        await Click(main.Next!);
-        var match = main.Match;
-        while (!match.IsOver)
-        {
-            if (match.Phase == Phase.Positioning)
-            {
-                var start = match.Scene.RefereeStart;
-                var spot = new[] { 9.0, 6, 3, 0 }.Select(d => start - new Spot(0, d)).First(s => match.WhyNotStandAt(s) is null);
-                await PointAt(main.Pitch!.PixelOf(spot));
-                await Shot("corner");
-                await Click(main.Pitch.PixelOf(spot));
-                await PointAt(main.Pitch.PixelOf(new(1, 6)));
-                await Shot("aim");
-                await Click(main.Pitch.PixelOf(new(1, 6)));
-            }
-            await Until(() => main.Calls is not null);
-            var calls = main.Calls!;
-            var incident = match.Current!;
-            var decision = new Decision(incident.Truth.Restart, incident.Truth.Card);
-            if (match.SightLevel == SightLevel.Unseen) await Click(main.Linesman!);
-            await Wait(0.9);
-            await Shot($"incident-{match.SightLevel}");
-            await Click(calls.ButtonFor(decision.Restart));
-            if (decision.Card != Card.None) await Click(calls.ButtonFor(decision.Card));
-
-            var expected = Delivery.Plain;
-            var everything = new Delivery(match.Hand.Select(t => t.Id).ToList(), BigCall: true);
-            if (match.Heat >= 55 && match.WhyNot(decision, everything) is null)
-            {
-                await Click(calls.BigCallButton);
-                expected = everything;
-            }
-            else
-                for (var i = 0; i < match.Hand.Count; i++)
-                    if (match.WhyNot(decision, new([match.Hand[i].Id])) is null)
-                    {
-                        await Click(calls.ToolButton(i));
-                        expected = new([match.Hand[i].Id]);
-                        await Click(calls.KeepButton((i + 1) % match.Hand.Count));
-                        break;
-                    }
-            await Until(() => !calls.Whistle.Disabled);
-            await Shot("call");
-            var made = match.CallsMade;
-            var nerve = Mathf.Max(0, match.Nerve - match.CostOf(expected));
-            await Click(calls.Whistle);
-            if (match.CallsMade != made + 1) throw new InvalidOperationException("The whistle did nothing.");
-            if (match.Nerve < nerve) throw new InvalidOperationException("The wrong tools were played.");
-            await Wait(1.2);
-            await Shot("reaction");
-            await Click(main.Next!);
-        }
+        await Wait(1);
+        await Shot("title");
+        await Click("How");
         await Wait(0.3);
+        await Shot("how");
+        if (Argument("extra") is not null) await Click("Extra");
+        overlay.Number!.Text = seed;
+        await Click("Kick");
+        await Until(() => main.Step is Step.Run or Step.Stand);
+        var match = main.Match;
+        while (main.Step != Step.Report) await PlayIncident(match);
+        await Wait(1);
         await Shot("report");
-        await Click(main.Next!);
-        if (main.Number is null) throw new InvalidOperationException("New match did nothing.");
+        GD.Print($"{match.Report.Verdict}: {match.CallsMade} calls, accuracy {match.Accuracy:0.00}, Authority {match.Authority}");
+        var row = overlay.FindChildren("Row*", owned: false).Cast<Button>().Last();
+        await Click(row.GetGlobalTransform() * new Vector2(90, 20));
+        await Until(() => main.Step == Step.Truth);
+        await Wait(3.4);
+        await Shot("truth");
+        await Click("Report");
+        await Until(() => main.Step == Step.Report);
+        await Wait(0.5);
+        await Click("New");
+        await Until(() => main.Step == Step.Title);
+        await Wait(0.3);
     }
 
-    private Task Click(Control control) => control is Button { Disabled: true } button
-        ? throw new InvalidOperationException($"'{button.Text}' can't be clicked.")
-        : Click(control.GetGlobalRect().GetCenter());
+    private async Task PlayIncident(Match match)
+    {
+        if (main.Step == Step.Stand)
+        {
+            await Wait(0.6);
+            var scene = match.Scene;
+            var trouble = scene.Bodies.First(b => b.Tell is not null).Spot;
+            var spot = Enumerable.Range(0, 30).Select(i => scene.RefereeStart + (trouble - scene.RefereeStart) * ((13 - i * 0.5) / scene.RefereeStart.DistanceTo(trouble))).First(s => match.WhyNotStandAt(s) is null);
+            await PointAt(Stage.Pixel(spot));
+            await Wait(0.3);
+            await Shot("stand");
+            await Click(Stage.Pixel(spot));
+            Expect(main.Step == Step.Aim, "The click to stand did nothing.");
+            await PointAt(Stage.Pixel(trouble));
+            await Wait(0.3);
+            await Click(Stage.Pixel(trouble));
+        }
+        else
+        {
+            await Wait(0.7);
+            await Shot("run");
+        }
+        await Until(() => main.Step == Step.Watch);
+        var incident = main.Now.Incident!;
+        GD.Print($"{match.CallsMade + 1}: {incident.Truth.Id}, {main.Now.Level}, box {incident.Situation.InBox}, advantage {incident.Situation.AdvantageOn}, Authority {match.Authority}, Heat {match.Heat}, Nerve {match.Nerve}");
+        await Wait(1.35);
+        await Shot($"watch-{main.Now.Level}");
+        if (Stage.Again) await PressKey(Key.Space);
+        await Until(() => main.Step == Step.Decide || Stage.Again);
+        if (main.Step == Step.Watch) { await Wait(1.9); await Shot("slow"); await PressKey(Key.Space); }
+        await Until(() => main.Step == Step.Decide);
+        await Wait(1.6);
+        await Shot("decide");
+        await MakeCall(match, incident);
+        await Wait(1.3);
+        await Shot("card");
+        if (main.Result!.Replay is not null)
+        {
+            await Until(() => main.Step == Step.Replay);
+            await Wait(2.6);
+            await Shot("replay");
+        }
+        await Until(() => main.Step == Step.After);
+        await Wait(0.7);
+        await Shot("after");
+        Expect(main.Authority == match.Authority && main.Nerve == match.Nerve, "The meters don't match the rules.");
+        await Click("Next");
+        await Until(() => main.Step is Step.Run or Step.Stand or Step.Report);
+    }
+
+    private async Task MakeCall(Match match, Incident incident)
+    {
+        var call = _style == "reds" ? new Decision(Restart.FoulByDefender, Card.Red) : new Decision(incident.Truth.Restart, incident.Truth.Card);
+        if (main.Now.Level == SightLevel.Unseen) { await Click("Linesman"); Expect(main.LinesmanSays is not null, "The linesman said nothing."); }
+
+        var expected = Delivery.Plain;
+        var whole = new Delivery(match.Hand.Select(t => t.Id).ToList(), BigCall: true);
+        if (_style == "big" && match.WhyNot(call, whole) is null)
+        {
+            await Click("Big");
+            expected = whole;
+            await Wait(0.8);
+            await Shot("bigcall");
+        }
+        else if (_style is "tools" or "big")
+            for (var i = 0; i < match.Hand.Count; i++)
+            {
+                if (match.WhyNot(call, new([match.Hand[i].Id])) is not null) continue;
+                await Click($"Tool{i}");
+                var keep = (i + 1) % match.Hand.Count;
+                await Click(overlay.Find($"Tool{keep}")!.GetNode<Button>($"Keep{keep}").GetGlobalTransform() * new Vector2(20, 10));
+                expected = new([match.Hand[i].Id], match.Hand[keep].Id);
+                break;
+            }
+        Expect(main.Delivery.Tools.SequenceEqual(expected.Tools) && main.Delivery.Keep == expected.Keep && main.Delivery.BigCall == expected.BigCall, $"Wanted {Show(expected)} and got {Show(main.Delivery)} from {string.Join(", ", match.Hand.Select(t => t.Id))}.");
+        static string Show(Delivery d) => $"[{string.Join(", ", d.Tools)}; keep {d.Keep ?? "nothing"}; big {d.BigCall}]";
+
+        if (call.Restart != Restart.PlayOn)
+        {
+            await Click(Stage.Pixel((call.Restart == Restart.FoulByAttacker ? Stage.AttackerHead : Stage.DefenderHead) - new Vector3(0, 0.6f, 0)));
+            Expect(main.Blamed == call.Restart, $"Clicked for {call.Restart} and got {main.Blamed}.");
+            await Wait(0.5);
+        }
+        var name = call.Restart == Restart.PlayOn ? "PlayOn" : call.Card == Card.None ? "NoCard" : call.Card.ToString();
+        await PointAt(overlay.Find(name)!.GetGlobalTransform() * new Vector2(68, 60));
+        await Wait(0.4);
+        await Shot("call");
+        var (made, preview) = (match.CallsMade, match.Preview(call, expected));
+        await Click(name);
+        await Until(() => main.Result is not null);
+        Expect(match.CallsMade == made + 1 && main.Now.Decision == call, "The wrong call was made.");
+        Expect(main.Result!.Effect == preview.IfRight || main.Result.Effect == preview.IfWrong, "The call cost something else.");
+    }
+
+    private Stage Stage => main.Stage;
+
+    private static void Expect(bool fine, string problem)
+    {
+        if (!fine) throw new InvalidOperationException(problem);
+    }
+
+    private Task Click(string name)
+    {
+        var card = overlay.Find(name) ?? throw new InvalidOperationException($"There is no {name} card.");
+        Expect(!card.Disabled, $"The {name} card can't be clicked.");
+        return Click(card.GetGlobalTransform() * new Vector2(30, 80));
+    }
 
     /// <summary>Clicks the way a person would, through the window.</summary>
     private async Task Click(Vector2 at)
@@ -104,42 +174,31 @@ internal sealed partial class AutoPlay(Main main) : Node
         foreach (var pressed in new[] { true, false })
         {
             GetViewport().PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = pressed }, true);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Frame();
         }
+        await Frame();
     }
 
     private async Task PointAt(Vector2 at)
     {
         GetViewport().PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, true);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Frame();
     }
 
-    /// <summary>Every possible incident, frozen at a few moments, side by side.</summary>
-    private async Task ShowTruths()
+    private async Task PressKey(Key key)
     {
-        var data = GameData.LoadDefault();
-        foreach (var truth in data.Incidents.Truths.Select(t => t.Truth))
-        {
-            var page = main.NewPage(Palette.Ink);
-            var shirt = truth.Type == IncidentType.ShirtPull;
-            var incident = new Incident(new(truth.LooksLike, Side.Home, true), truth, new("Sugden", Side.Home), new("Kettle", Side.Away));
-            float[] times = shirt ? [0.6f, 1.0f, 1.4f, 1.6f, 1.9f, 2.6f] : [0.7f, 0.9f, 1.02f, 1.15f, 1.4f, 2.2f];
-            for (var i = 0; i < 6; i++)
-            {
-                var view = new IncidentView(incident, SightLevel.Sharp, 45).At(page, i % 3 * 426, i / 3 * 340 + 36, 420, 330);
-                view.FreezeAt(times[i]);
-            }
-            Ui.Text($"{truth.Id}   at {string.Join(", ", times)} s", 20).At(page, 10, 4, 900, 30);
-            await Shot(truth.Id);
-        }
+        GetViewport().PushInput(new InputEventKey { Keycode = key, Pressed = true }, true);
+        await Frame();
     }
+
+    private async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
     private async Task Until(Func<bool> ready)
     {
-        for (var i = 0; !ready(); i++)
+        for (var frames = 0; !ready(); frames++)
         {
-            if (i > 200) throw new TimeoutException("The next page never came.");
-            await Wait(0.05);
+            Expect(frames < 1500, "Stuck.");
+            await Frame();
         }
     }
 
@@ -147,7 +206,8 @@ internal sealed partial class AutoPlay(Main main) : Node
 
     private async Task Shot(string name)
     {
-        for (var i = 0; i < 2; i++) await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+        if (_folder == "") return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng($"{_folder}/{_shots++:00}-{name}.png");
     }
 }

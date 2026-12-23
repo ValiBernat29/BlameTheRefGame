@@ -17,28 +17,6 @@ internal static class Words
         _ => i.Truth.Id,
     };
 
-    public static string Headline(Incident i, SightLevel sight) => (sight, i.Situation.Kind) switch
-    {
-        (SightLevel.Unseen, _) => $"Something happened between {i.Attacker.Name} and {i.Defender.Name}",
-        (_, IncidentKind.ShirtPull) => $"{i.Attacker.Name} and {i.Defender.Name} get to know each other",
-        _ => $"{i.Attacker.Name} goes down under {i.Defender.Name}'s challenge",
-    };
-
-    public static string View(SightLevel sight) => sight switch
-    {
-        SightLevel.Sharp => "SHARP VIEW: close and clear. You'll see it twice, and this call costs less Authority.",
-        SightLevel.Seen => "IN VIEW: you saw it once, at full speed, from a distance.",
-        _ => "UNSEEN: you were looking at somebody's back. You can guess, or ask.",
-    };
-
-    public static string Restart(Restart restart, Incident i) => restart switch
-    {
-        Rules.Restart.PlayOn => "Play on\nnothing in it",
-        Rules.Restart.Advantage => i.Situation.AdvantageOn ? "Advantage\na team-mate is clear" : "Advantage\nnobody is clear",
-        Rules.Restart.FoulByDefender => $"Foul by {i.Defender.Name}\n{(i.Situation.InBox ? "PENALTY" : "free kick")}",
-        _ => $"Foul by {i.Attacker.Name}\n{(i.Situation.Kind == IncidentKind.Challenge ? "he dived" : "free kick out")}",
-    };
-
     public static string Call(Decision d, Incident i)
     {
         var restart = d.Restart switch
