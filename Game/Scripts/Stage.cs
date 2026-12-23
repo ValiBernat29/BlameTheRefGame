@@ -272,7 +272,10 @@ internal sealed partial class Stage(GameData rules) : Node3D
                 RefereeAt = _refereeFrom = step == Step.Run ? RunUp : RefereeAt;
                 Closer(_now!.Level == SightLevel.Sharp ? 8.5f : 12.5f);
                 break;
-            case Step.Decide: Gather(); break;
+            case Step.Decide:
+                Gather();
+                _light = 1;
+                break;
             case Step.Card: ShowReferee(); break;
             case Step.Replay or Step.Truth:
                 (_act, Again, _struck) = (0.3f, false, false);
@@ -493,10 +496,29 @@ internal sealed partial class Stage(GameData rules) : Node3D
 
     private IReadOnlyList<Spot> Spots => _extra is null || _now!.IsCorner ? _now!.Scene.Spots : [.. _now!.Scene.Spots, _now.Place.SpotOf(_extraHome)];
 
+    /// <summary>The pool of light starts on the two players and goes to where she ends up.</summary>
+    private Vector3 LightAt => Step switch
+    {
+        Step.Truth or Step.Replay => Middle,
+        Step.Decide => Middle.Lerp(_refereeGoal, Mathf.SmoothStep(0, 1, Mathf.Clamp((float)StepClock / 1.1f, 0, 1))),
+        _ => RefereeAt,
+    };
+
+    /// <summary>Whether somebody stands between the camera and a contact that is meant to be seen.</summary>
+    private bool InTheWay(Actor actor)
+    {
+        if (!Acting_ || actor == _attacker || actor == _defender || (Step == Step.Watch && _now!.Level == SightLevel.Unseen)) return false;
+        var eye = new Vector3(_eyeGoal.X, 0, _eyeGoal.Z);
+        var (line, to) = (Middle - eye, actor.Home - eye);
+        var along = to.Dot(line.Normalized());
+        return along > -0.5f && along < line.Length() - 0.9f && (to - line.Normalized() * along).Length() < 0.5f + 0.9f * along / line.Length();
+    }
+
     private void PoseActor(Actor actor, float time, Vector3 corner)
     {
-        var seen = Gathered ? actor.Goal.DistanceTo(RefereeAt) < LightRadius : Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[actor.Index];
-        actor.Rig.Show(seen || actor == _runner ? Drawn.Seen : Drawn.Unseen);
+        var seen = Gathered ? actor.Goal.DistanceTo(LightAt) < LightRadius : Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[actor.Index];
+        if (InTheWay(actor)) actor.Rig.Hide();
+        else actor.Rig.Show(seen || actor == _runner ? Drawn.Seen : Drawn.Unseen);
         if (Gathered && actor == _runner)
         {
             var going = actor.Home + (actor.Goal - actor.Home) * Mathf.Min(1, (float)StepClock / 1.3f + (Step == Step.Decide ? 0 : 1));
@@ -698,7 +720,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         {
             // Everybody is standing in front of her now: a pool of light instead of a cone.
             Array.Fill(sight, LightRadius * Mathf.SmoothStep(0, 1, _light));
-            if (Step is Step.Truth or Step.Replay) centre = Middle;
+            centre = LightAt;
         }
         else
         {
