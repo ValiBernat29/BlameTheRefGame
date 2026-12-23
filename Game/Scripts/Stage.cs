@@ -3,27 +3,25 @@ namespace BlameTheRef.Game;
 internal enum Step { Title, Run, Stand, Aim, Kick, Watch, Decide, Card, Replay, After, HalfTime, Report, Truth }
 
 /// <summary>
-/// Where a scene from the rules sits on the pitch. A corner is already in pitch metres. In open play the rules
-/// only say who is where around the incident, so it is put down somewhere and turned to face the camera.
+/// Where a scene from the rules sits on the pitch. The rules count everything from the goal under attack, and that
+/// may be either goal: the teams change ends at half-time.
 /// </summary>
-internal sealed record Placement(Vector3 Centre, float Turn)
+internal sealed record Placement(bool FarEnd)
 {
-    public static readonly Placement SetPiece = new(Vector3.Zero, 0);
+    /// <summary>The middle of the goal under attack.</summary>
+    public Vector3 Goal => FarEnd ? new(0, 0, 105) : Vector3.Zero;
+    public float Turn => FarEnd ? Mathf.Pi : 0;
 
-    public static Placement OpenPlay(Scene scene, bool inBox, int number)
+    /// <summary>A direction, turned to this end.</summary>
+    public Vector3 Way(Vector3 local) => FarEnd ? new(-local.X, local.Y, -local.Z) : local;
+    public Vector3 At(Vector3 local) => Goal + Way(local);
+    public Vector3 Local(Vector3 world) => Way(world - Goal);
+    public Vector3 World(Spot spot) => At(new((float)spot.X, 0, (float)spot.Y));
+
+    public Spot SpotOf(Vector3 world)
     {
-        var random = new Random(number); // Only for looks: the match never sees it.
-        float Between(float a, float b) => a + (b - a) * random.NextSingle();
-        var centre = inBox ? new Vector3(Between(-8, 8), 0, Between(9.5f, 12.5f)) : new Vector3(Between(-18, 18), 0, Between(28, 46));
-        return new(centre, Between(-0.5f, 0.5f) - Mathf.Atan2((float)scene.RefereeStart.X, (float)scene.RefereeStart.Y));
-    }
-
-    public Vector3 World(Spot spot) => Centre + new Vector3((float)spot.X, 0, (float)spot.Y).Rotated(Vector3.Up, Turn);
-
-    public Spot SpotOf(Vector3 at)
-    {
-        var flat = (at - Centre).Rotated(Vector3.Up, -Turn);
-        return new(flat.X, flat.Z);
+        var local = Local(world);
+        return new(local.X, local.Z);
     }
 }
 
@@ -35,7 +33,10 @@ internal sealed class Happening(Scene scene, Placement place, int number)
     public int Number { get; } = number;
     public bool IsSetPiece => Scene.IsSetPiece;
     /// <summary>Where the ball is before a corner or a free kick.</summary>
-    public Vector3 Kick => Scene.FreeKick is { } f ? new((float)f.Ball.X, 0, (float)f.Ball.Y) : new(Scene.CornerFromLeft ? -33.6f : 33.6f, 0, 0.4f);
+    public Spot KickSpot => Scene.FreeKick is { } f ? f.Ball : new(Scene.CornerFromLeft ? -33.6 : 33.6, 0.4);
+    public Vector3 Kick => Place.World(KickSpot);
+    /// <summary>For the small differences in how it is acted. The rules never see it.</summary>
+    public int Style { get; init; }
     public Incident? Incident { get; set; }
     public Stance Stance { get; set; } = new(scene.RefereeStart, new(0, scene.IsSetPiece ? 6 : 0));
     public SightLevel Level { get; set; }
@@ -79,7 +80,8 @@ internal sealed partial class Stage(GameData rules) : Node3D
     private readonly List<Actor> _actors = [];
     private readonly List<(Pose Attacker, Pose Defender)> _past = [];
     private Rig _referee = null!;
-    private Rig? _linesman; // Only when he minds the wall.
+    private Rig? _linesman;
+    private Vector3 _linesmanAt;
     private Rig? _extra; // The taker of a corner or free kick, or the goalkeeper when open play is in the box.
     private Vector3 _extraHome;
     private MeshInstance3D _ball = null!, _ballShadow = null!, _cloth = null!, _cardProp = null!, _flag = null!;
@@ -91,6 +93,8 @@ internal sealed partial class Stage(GameData rules) : Node3D
     private float _act, _shownHeat = 0.4f, _swirl, _shake, _shownBig, _light, _closeness = 1, _excite;
     private bool _struck;
     private int _redraws;
+    private Vector3 _go; // The way the attack is going.
+    private float _speed;
     private Vector3 _look, _eye, _eyeGoal, _lookGoal, _refereeFrom, _refereeGoal, _swirlAt;
     private float _fovGoal = 34;
 
@@ -126,10 +130,37 @@ internal sealed partial class Stage(GameData rules) : Node3D
     public Vector3 HeadOfPair(int pair) => (_actors[_now!.Scene.Pairs[pair].Attacker].Rig.HeadTop + _actors[_now.Scene.Pairs[pair].Defender].Rig.HeadTop) / 2;
     public Vector3? LinesmanHead => _linesman?.HeadTop;
 
+    /// <summary>These are seen through the referee's own eyes.</summary>
+    public bool Eyes => Step is Step.Run or Step.Kick or Step.Watch;
+
+    /// <summary>Why the incident wasn't seen, in the referee's own words, or null if it was.</summary>
+    public string? Excuse
+    {
+        get
+        {
+            if (_now?.Incident is null || _now.Level != SightLevel.Unseen) return null;
+            if (LookedAway) return "You were looking the other way";
+            return RefereeAt.DistanceTo(Middle) > rules.Sight.Reach ? "Too far away to tell" : "Somebody's back is in the way";
+        }
+    }
+
+    private bool LookedAway
+    {
+        get
+        {
+            var at = _now!.Place.World(_now.Stance.Position);
+            var (looking, there) = (_now.Place.World(_now.Stance.LookAt) - at, Middle - at);
+            return Mathf.RadToDeg(looking.AngleTo(there)) > rules.Sight.ConeDegrees / 2 - 1;
+        }
+    }
+
     private static float Facing(Vector3 from, Vector3 to) => Mathf.Atan2(to.X - from.X, to.Z - from.Z);
     private Vector3 Middle => (_attacker!.Home + _defender!.Home) / 2;
     private bool Gathered => Step is Step.Decide or Step.Card or Step.After;
     private bool Acting_ => Step is Step.Watch or Step.Truth or Step.Replay;
+    /// <summary>In open play the referee joins them while they are already running.</summary>
+    private bool Playing => Acting_ || Step == Step.Run;
+    private float ActTime => Step == Step.Run ? Mathf.Min(0, (float)StepClock - RunLength) : _act;
 
     // ---------------------------------------------------------------- Building
 
@@ -143,7 +174,8 @@ internal sealed partial class Stage(GameData rules) : Node3D
         Stand(new(-43, 0, 125), new(-43, 0, -14));
         Stand(new(43, 0, -14), new(43, 0, 125));
         Stand(new(60, 0, 114), new(-60, 0, 114));
-        BuildGoal();
+        BuildGoal(new(false));
+        BuildGoal(new(true));
         _ball = Rig.Prop(_data, null, 2, BallPart);
         _ball.Scale = Vector3.One * 0.15f; // Bigger than life, so it reads from far away.
         _ballShadow = Rig.Prop(_data, null, 1, BallPart, 3);
@@ -181,10 +213,11 @@ internal sealed partial class Stage(GameData rules) : Node3D
         AddChild(new MeshInstance3D { Mesh = tool.Commit(), MaterialOverride = _crowd });
     }
 
-    private void BuildGoal()
+    private void BuildGoal(Placement end)
     {
         void Post(Vector3 from, Vector3 to)
         {
+            (from, to) = (end.At(from), end.At(to));
             var bar = Rig.Prop(_data, new BoxMesh { Size = new(0.14f, 0.14f, 1) }, 2, GoalPart);
             bar.LookAtFromPosition((from + to) / 2, to, Mathf.Abs((to - from).Normalized().Y) > 0.9f ? Vector3.Right : Vector3.Up);
             bar.Scale = new(1, 1, from.DistanceTo(to) + 0.14f);
@@ -202,6 +235,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         Vector3 Shake(Vector3 v) => v + new Vector3(wobble.NextSingle() - 0.5f, wobble.NextSingle() - 0.5f, 0) * 0.05f;
         void Thread(Vector3 a, Vector3 b)
         {
+            (a, b) = (end.At(a), end.At(b));
             for (var i = 0; i < 6; i++) { net.SurfaceAddVertex(Shake(a.Lerp(b, i / 6f))); net.SurfaceAddVertex(Shake(a.Lerp(b, (i + 1) / 6f))); }
         }
         for (var i = 0; i <= 18; i++) { var x = -w + i * w / 9; Thread(new(x, 0, back), new(x, h, back * 0.5f)); Thread(new(x, h, back * 0.5f), new(x, h, 0)); }
@@ -241,6 +275,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         _linesman?.Remove();
         (_extra, _linesman, _attacker, _defender, _runner, SentOff, Impact) = (null, null, null, null, null, null, null);
         (Brawl, PairPointedAt, Warned) = (false, -1, -1);
+        (_act, Again, _struck, _freeze) = (0, false, false, 0);
         _past.Clear();
         (_now, _sight, BigCall, _light) = (happening, sight, false, 0);
         if (happening is null) return;
@@ -259,10 +294,12 @@ internal sealed partial class Stage(GameData rules) : Node3D
             var kicker = rules.Teams.Of(scene.Attackers).Players.Last(p => scene.Bodies.All(b => b.Player.Name != p.Name));
             _extra = new(_data, ExtraIndex, LooksOf(new(kicker.Name, scene.Attackers), false));
         }
-        else if (happening.Incident!.Situation.InBox)
+        else
         {
+            // The goalkeeper comes out a little to meet it.
             _extra = new(_data, ExtraIndex, LooksOf(Keeper(scene.Attackers == Side.Home ? Side.Away : Side.Home), true));
-            _extraHome = new(Mathf.Clamp(place.Centre.X * 0.25f, -2, 2), 0, 0.9f);
+            var where = happening.Incident!.Situation.Where;
+            _extraHome = place.World(where * (Math.Clamp(where.Length * 0.3, 1.2, 7) / where.Length));
         }
         ShowLinesman();
         Stance = happening.Stance;
@@ -275,30 +312,27 @@ internal sealed partial class Stage(GameData rules) : Node3D
     {
         _now!.Scene = scene;
         foreach (var actor in _actors) actor.HomeGoal = _now.Place.World(scene.Bodies[actor.Index].Spot);
-        ShowLinesman();
         PoseEverybody();
     }
 
     private void ShowLinesman()
     {
-        var wanted = _now!.Scene.FreeKick?.Minder == WallMinder.Linesman;
-        if (wanted == _linesman is not null) return;
-        _linesman?.Remove();
-        _linesman = wanted ? new(_data, LinesmanIndex, new(1, 1, 1, 11, 17, 4)) : null;
-        _linesman?.Show(Drawn.Seen);
+        _linesman = new(_data, LinesmanIndex, new(1, 1, 1, 11, 17, 4));
+        _linesman.Show(Drawn.Seen);
+        _linesmanAt = _now!.Place.World(_now.Scene.Linesman);
     }
 
+    /// <summary>How far into the incident the picture is, in seconds.</summary>
+    public float ActedFor => _act;
     public bool Arrived => Step == Step.Run && StepClock > RunLength;
 
     /// <summary>Goes over what was just seen, slowly.</summary>
     public void LookAgain()
     {
         Go(Step.Watch);
-        (_act, Again, _struck) = (0.55f, true, false);
+        (_act, Again, _struck) = (0.45f, true, false);
         _past.Clear();
-        _ball.Position = BallFrom;
         RefereeAt = _now!.Place.World(_now.Stance.Position);
-        Closer(6);
         PoseEverybody();
     }
 
@@ -307,6 +341,12 @@ internal sealed partial class Stage(GameData rules) : Node3D
     {
         _attacker = _actors.Single(a => a.Body.Player == _now!.Incident!.Attacker);
         _defender = _actors.Single(a => a.Body.Player == _now!.Incident!.Defender);
+        // Towards the goal, more or less. In open play they come from far enough to be running.
+        var place = _now!.Place;
+        _go = ((place.Goal - Middle) with { Y = 0 }).Normalized().Rotated(Vector3.Up, (_now.Style % 7 - 3) * 0.1f);
+        var (at, back) = (place.Local(Middle), place.Way(-_go));
+        var room = Mathf.Min((104 - at.Z) / Mathf.Max(0.01f, back.Z), (33.5f - Mathf.Abs(at.X)) / Mathf.Max(0.01f, back.X * Mathf.Sign(at.X)));
+        _speed = _now.IsSetPiece ? 0 : Mathf.Clamp(room / 4, 1.5f, 5);
     }
 
     // ---------------------------------------------------------------- Steps and the camera
@@ -318,13 +358,15 @@ internal sealed partial class Stage(GameData rules) : Node3D
         switch (step)
         {
             case Step.Title: View(new(9, 3.6f, 9), Vector3.Up * 1.2f, 40); break;
-            case Step.Stand when _now!.Scene.FreeKick is not null: View(new((float)_now.Scene.FreeKick.Ball.X * 0.35f, 25, 55), new((float)_now.Scene.FreeKick.Ball.X * 0.2f, 0, 12.6f), 30); break;
-            case Step.Stand: View(new(0, 21.5f, 49), new(0, 0, 11.4f), 23.5f); break;
+            case Step.Stand when _now!.Scene.FreeKick is { } kick:
+                var further = Mathf.Max(0, (float)kick.Ball.Y - 29); // From further out, the camera has to go up to get it all in.
+                Placed(new((float)kick.Ball.X * 0.35f, 25 + further * 0.7f, 55 + further * 1.1f), new((float)kick.Ball.X * 0.3f, 0, 12.6f + further * 0.75f), 30 + further * 0.7f);
+                break;
+            case Step.Stand: Placed(new(0, 21.5f, 49), new(0, 0, 11.4f), 23.5f); break;
             case Step.Run or Step.Kick:
                 (_act, Again, _struck) = (0, false, false);
                 foreach (var actor in _actors) actor.Home = actor.HomeGoal;
                 RefereeAt = _refereeFrom = step == Step.Run ? RunUp : RefereeAt;
-                Closer(_now!.Level == SightLevel.Sharp ? 8.5f : 12.5f);
                 break;
             case Step.Decide:
                 Gather();
@@ -335,20 +377,43 @@ internal sealed partial class Stage(GameData rules) : Node3D
                 (_act, Again, _struck) = (0.3f, false, false);
                 _past.Clear();
                 RefereeAt = _now!.Place.World(_now.Stance.Position); // Back where she was, and out of the way.
-                SideOn(step == Step.Truth ? 6.2f : 5.4f);
+                SideOn((step == Step.Truth ? 6.2f : 5.4f) + (_now.Incident!.Situation.Kind switch { IncidentKind.Aerial => 1.2f, IncidentKind.Handball => 1.6f, _ => 0 }));
                 break;
             case Step.After: ShowReferee(); break;
             case Step.Report or Step.HalfTime:
                 RefereeAt = new(0, 0, 52.5f);
-                Stance = new(new(0, 52.5), new(0, 60));
                 View(new(2.7f, 2.2f, 60), new(2.7f, 0.75f, 52.5f), 34);
                 break;
         }
-        if (cut) (_eye, _look, _camera.Fov) = (_eyeGoal, _lookGoal, _fovGoal);
         PoseEverybody();
+        if (Eyes) LookThroughHerEyes();
+        if (cut) (_eye, _look, _camera.Fov) = (_eyeGoal, _lookGoal, _fovGoal);
     }
 
-    private void View(Vector3 eye, Vector3 look, float fov) => (_eyeGoal, _lookGoal, _fovGoal) = (eye, look, fov);
+    /// <summary>The camera never leaves the ground: it stops at the front of the stands.</summary>
+    private void View(Vector3 eye, Vector3 look, float fov) =>
+        (_eyeGoal, _lookGoal, _fovGoal) = (new(Mathf.Clamp(eye.X, -41, 41), eye.Y, Mathf.Clamp(eye.Z, -7.5f, 112.5f)), look, fov);
+
+    private void Placed(Vector3 eye, Vector3 look, float fov) => View(_now!.Place.At(eye), _now.Place.At(look), fov);
+
+    /// <summary>
+    /// What Brenda sees, from where she stands and as high as her eyes are. Whoever gets in the way gets in the way.
+    /// She concentrates on what is far off, so it looks nearer than it is, but never as near as if she were there.
+    /// </summary>
+    private void LookThroughHerEyes()
+    {
+        var running = Step == Step.Run && StepClock < RunLength - 0.2f;
+        var step = (float)_clock * (running ? 10 - 3 * Tired : 2.2f);
+        var away = LookedAway && Step == Step.Watch;
+        var at = away ? _now!.Place.World(_now.Stance.LookAt) : _attacker is null ? Middle : (_attacker.Pose.Root + _defender!.Pose.Root) / 2;
+        var forward = ((at - RefereeAt) with { Y = 0 }).Normalized();
+        var bob = running ? new Vector3(0, Mathf.Abs(Mathf.Sin(step)) * 0.07f, 0) + new Vector3(forward.Z, 0, -forward.X) * Mathf.Sin(step) * 0.035f : Vector3.Up * Mathf.Sin(step) * 0.012f;
+        var ball = Step == Step.Kick ? 0.6f * (1 - Mathf.Clamp((float)StepClock / KickLength, 0, 1)) : away ? 0 : 0.16f;
+        var target = (at with { Y = Mathf.Lerp(1.15f, 0.8f, Mathf.Clamp(RefereeAt.DistanceTo(at) / 8, 0, 1)) }).Lerp(_ball.Position, Mathf.Min(ball, RefereeAt.DistanceTo(at) * 0.02f + (Step == Step.Kick ? 1 : 0)));
+        var distance = Mathf.Max(1.6f, RefereeAt.DistanceTo(at));
+        var framed = Again ? 2.4f + 0.06f * distance : 3.0f + 0.15f * distance; // How many metres fit in the picture, from top to bottom.
+        (_eyeGoal, _lookGoal, _fovGoal) = (RefereeAt + Vector3.Up * 1.72f + bob, target, Mathf.Clamp(Mathf.RadToDeg(2 * Mathf.Atan(framed / 2 / distance)), 10, 74));
+    }
 
     /// <summary>In open play she runs these last few metres while the camera comes down.</summary>
     private Vector3 RunUp
@@ -356,23 +421,13 @@ internal sealed partial class Stage(GameData rules) : Node3D
         get
         {
             var at = _now!.Place.World(_now.Stance.Position);
-            return at + (at - Middle).Normalized() * 7 + Vector3.Right * 2;
+            var from = _now.Place.Local(at + (at - Middle).Normalized() * 5 - _go * 5);
+            return _now.Place.At(new(Mathf.Clamp(from.X, -36, 36), 0, Mathf.Clamp(from.Z, -3, 108)));
         }
     }
 
-    /// <summary>
-    /// Looks at the two players from the side, on the referee's half of it. If the rules say it was seen, the
-    /// picture has to show it. The angle never depends on what really happened.
-    /// </summary>
-    private void Closer(float distance)
-    {
-        var towards = (_now!.Place.World(_now.Stance.Position) - Middle).Normalized();
-        var side = SideOf();
-        if (side.Dot(towards) < 0) side = -side;
-        var way = (side + towards * 0.35f).Normalized();
-        if (way.Z < -0.2f) way = side.Z < 0 ? -side : side; // Never from behind the goal.
-        View(Middle + way * distance * 0.88f + Vector3.Up * distance * 0.45f, Middle + Vector3.Up * 0.75f, 34);
-    }
+    /// <summary>Up the pitch, away from the goal under attack.</summary>
+    private Vector3 UpPitch => _now!.Place.Way(Vector3.Back);
 
     private Vector3 SideOf()
     {
@@ -384,7 +439,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
     private void SideOn(float distance)
     {
         var side = SideOf();
-        if (side.Z < 0) side = -side;
+        if (side.Dot(UpPitch) < 0) side = -side;
         View(Middle + side * distance + Vector3.Up * distance * 0.42f, Middle + Vector3.Up * 0.75f, 36);
     }
 
@@ -393,7 +448,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         RefereeAt = _refereeGoal; // A replay may have moved her.
         var front = ((_attacker!.Goal + _defender!.Goal) / 2 - RefereeAt).Normalized();
         var side = new Vector3(front.Z, 0, -front.X);
-        if (side.Z < 0) side = -side;
+        if (side.Dot(UpPitch) < 0) side = -side;
         View(RefereeAt + front * 3.4f + side * 4.4f + Vector3.Up * 2.9f, RefereeAt + front * 0.8f + Vector3.Up * 1.1f, 38);
     }
 
@@ -404,13 +459,14 @@ internal sealed partial class Stage(GameData rules) : Node3D
         var at = _now!.Place.World(_now.Stance.Position);
         var back = at - Middle;
         back = back.Length() < 0.5f ? Vector3.Back : back.Normalized();
-        if (back.Z < 0.2f) back = new Vector3(back.X, 0, 0.6f).Normalized();
+        var up = back.Dot(UpPitch);
+        if (up < 0.2f) back = (back + UpPitch * (0.6f - up)).Normalized();
         _refereeFrom = RefereeAt = at;
         _refereeGoal = Middle + back * 1.7f;
         void Place(Actor actor, float degrees, float radius) => actor.Goal = _refereeGoal - back.Rotated(Vector3.Up, Mathf.DegToRad(degrees)) * radius;
         Place(_attacker!, -24, 1.9f);
         Place(_defender!, 24, 1.9f);
-        var others = _actors.Where(a => a != _attacker && a != _defender && a.Home.Z > 1.2f).OrderBy(a => a.Home.DistanceTo(Middle)).ToList();
+        var others = _actors.Where(a => a != _attacker && a != _defender && _now.Place.Local(a.Home).Z > 1.2f).OrderBy(a => a.Home.DistanceTo(Middle)).ToList();
         if (_now.Incident!.Situation.AdvantageOn)
         {
             // Anybody can see it: a team-mate is away with the ball.
@@ -430,7 +486,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
             Place(nearest, degrees, Mathf.Abs(degrees) < 10 ? 3.1f : 2.5f);
         }
         var side = new Vector3(back.Z, 0, -back.X);
-        View(_refereeGoal + back * 5.4f + side * 1.5f + Vector3.Up * 3.7f, _refereeGoal - back * 0.9f + Vector3.Up * 0.55f, 39);
+        View(_refereeGoal + back * 5.6f + side * 0.3f + Vector3.Up * 3.9f, _refereeGoal - back * 0.9f + Vector3.Up * 0.85f, 41);
     }
 
     /// <summary>Jumps to the end of whatever is being shown.</summary>
@@ -481,13 +537,14 @@ internal sealed partial class Stage(GameData rules) : Node3D
         if (Step == Step.Title)
         {
             var turn = 0.55f * Mathf.Sin((float)_clock * 0.12f) + 0.3f;
-            var centre = _now!.Place.Centre;
+            var centre = Middle;
             View(centre + new Vector3(Mathf.Sin(turn) * 12.5f, 3.8f, Mathf.Cos(turn) * 12.5f), centre + new Vector3(0, 1.9f, 0), 40);
         }
         if (Step == Step.Run) RefereeAt = _refereeFrom.Lerp(_now!.Place.World(_now.Stance.Position), Mathf.Clamp((float)StepClock / (RunLength - 0.2f), 0, 1));
         if (Step is Step.Stand or Step.Aim) foreach (var actor in _actors) actor.Home = actor.Home.MoveToward(actor.HomeGoal, (float)delta * 2.5f);
         if (Step == Step.Decide) RefereeAt = _refereeFrom.Lerp(_refereeGoal, Mathf.SmoothStep(0, 1, Mathf.Clamp((float)StepClock / 1.1f, 0, 1)));
         if (Acting_) Act(delta);
+        if (_linesman is not null) _linesmanAt = _linesmanAt.MoveToward(_now!.Place.World(_now.Scene.Linesman), (float)delta * 20);
         if (Impact is { } hit) Impact = hit.Age > 0.3f ? null : (hit.At, hit.Age + (float)delta);
 
         // The drawing changes a few times a second. The camera never waits for it.
@@ -498,8 +555,9 @@ internal sealed partial class Stage(GameData rules) : Node3D
             PoseEverybody();
         }
 
-        var ease = 1 - Mathf.Exp((float)-delta * (Step is Step.Stand or Step.Aim or Step.Run ? 3 : 4.5f));
-        (_eye, _look) = (_eye.Lerp(_eyeGoal, ease), _look.Lerp(_lookGoal, ease));
+        if (Eyes) LookThroughHerEyes();
+        var ease = 1 - Mathf.Exp((float)-delta * (Step is Step.Stand or Step.Aim ? 3 : Step is Step.Run or Step.Watch ? 7 : 4.5f));
+        (_eye, _look) = (Step == Step.Run ? _eyeGoal : _eye.Lerp(_eyeGoal, ease), _look.Lerp(_lookGoal, ease));
         _camera.Fov = Mathf.Lerp(_camera.Fov, _fovGoal, ease);
         // Everything rattles when it kicks off.
         _shake = Mathf.MoveToward(_shake, Brawl && Step == Step.Card ? 1 : 0, (float)delta * 2);
@@ -519,27 +577,22 @@ internal sealed partial class Stage(GameData rules) : Node3D
     {
         if ((_freeze -= delta) > 0) return;
         _act += (float)delta * (Again || Step != Step.Watch ? 0.4f : 1);
-        var challenge = _now!.Incident!.Situation.Kind == IncidentKind.Challenge;
-        if (!_struck && _act >= (challenge ? Acting.Contact : 1.4f))
+        var kind = _now!.Incident!.Situation.Kind;
+        if (!_struck && _act >= Acting.ContactOf(kind))
         {
             _struck = true;
-            // The same freeze and burst whatever really happened, so they give nothing away.
-            if (Step != Step.Watch || _now.Level != SightLevel.Unseen)
+            // Only the evidence stops to point at it. Nobody does that for a referee.
+            if (Step != Step.Watch)
             {
-                _freeze = 0.22;
-                if (challenge) Impact = (_defender!.Rig.FootTip, 0);
+                _freeze = 0.3;
+                if (kind == IncidentKind.Challenge) Impact = (_defender!.Rig.FootTip, 0);
+                if (kind == IncidentKind.Handball) Impact = (_ball.Position, 0);
             }
         }
-        if (_act < Acting.Length) return;
+        if (_act < Acting.Length - (Again ? 0.7f : 0)) return;
         if (Step == Step.Truth)
         {
-            if (_act > Acting.Length + 0.5f) { (_act, _struck) = (0.55f, false); _past.Clear(); }
-        }
-        else if (Step == Step.Watch && _now.Level == SightLevel.Sharp && !Again)
-        {
-            (_act, Again, _struck) = (0.55f, true, false);
-            _past.Clear();
-            Closer(6);
+            if (_act > Acting.Length + 0.3f) { (_act, _struck) = (0.45f, false); _past.Clear(); }
         }
         else Shown?.Invoke();
     }
@@ -550,22 +603,26 @@ internal sealed partial class Stage(GameData rules) : Node3D
     {
         var time = (float)_clock;
         _cloth.Visible = _cardProp.Visible = _flag.Visible = false;
-        _ball.Visible = _ballShadow.Visible = _now is not null;
+        _ball.Visible = _ballShadow.Visible = _now is not null && !(Eyes && _ball.Position.DistanceTo(_eye) < 0.9f);
         if (_now is { } now)
         {
             var corner = now.Kick;
             MoveBall(corner);
             foreach (var actor in _actors) PoseActor(actor, time, corner);
             PoseExtra(corner, time);
-            if (Acting_) PlayIncident();
+            if (Playing) PlayIncident();
             else foreach (var ghost in _actors.SelectMany(a => a.Trail)) ghost.Hide();
-            foreach (var actor in _actors.Where(a => !Acting_ || (a != _attacker && a != _defender))) actor.Rig.Take(actor.Pose);
+            foreach (var actor in _actors.Where(a => !Playing || (a != _attacker && a != _defender))) actor.Rig.Take(actor.Pose);
             _ballShadow.Transform = new(Basis.FromScale(new(0.16f, 0.002f, 0.12f)), new(_ball.Position.X + _ball.Position.Y * 0.73f, 0.01f, _ball.Position.Z - _ball.Position.Y * 0.6f));
         }
         PoseReferee(time);
     }
 
-    private IReadOnlyList<Spot> Spots => _extra is null || _now!.IsSetPiece ? _now!.Scene.Spots : [.. _now!.Scene.Spots, _now.Place.SpotOf(_extraHome)];
+    private IReadOnlyList<Spot> Spots => _now!.IsSetPiece ? _now.Scene.Spots : [.. _now.Scene.Spots, _now.Place.SpotOf(_extraHome)];
+
+    // While everybody runs, the light has to run with them.
+    private IReadOnlyList<Spot> LiveSpots => Step != Step.Run ? Spots : [.. _actors.Select(a => _now!.Place.SpotOf(a.Pose.Root)), _now!.Place.SpotOf(_extraHome)];
+    private Stance LiveStance => Step != Step.Run ? Stance : new(_now!.Place.SpotOf(RefereeAt), _now.Place.SpotOf((_attacker!.Pose.Root + _defender!.Pose.Root) / 2));
 
     /// <summary>The pool of light starts on the two players and goes to where she ends up.</summary>
     private Vector3 LightAt => Step switch
@@ -578,16 +635,18 @@ internal sealed partial class Stage(GameData rules) : Node3D
     /// <summary>Whether somebody stands between the camera and a contact that is meant to be seen.</summary>
     private bool InTheWay(Actor actor)
     {
-        if (!Acting_ || actor == _attacker || actor == _defender || (Step == Step.Watch && _now!.Level == SightLevel.Unseen)) return false;
+        if (Eyes) return actor.Pose.Root.DistanceTo(RefereeAt) < 1.4f; // Too close to be anything but a wall of shirt.
+        if (!Acting_ || actor == _attacker || actor == _defender) return false;
         var eye = new Vector3(_eyeGoal.X, 0, _eyeGoal.Z);
-        var (line, to) = (Middle - eye, actor.Home - eye);
+        var (line, to) = (Middle - eye, actor.Pose.Root - eye);
+        if (to.Length() < 2.6f) return true;
         var along = to.Dot(line.Normalized());
         return along > -0.5f && along < line.Length() - 0.9f && (to - line.Normalized() * along).Length() < 0.5f + 0.9f * along / line.Length();
     }
 
     private void PoseActor(Actor actor, float time, Vector3 corner)
     {
-        var seen = Gathered ? actor.Goal.DistanceTo(LightAt) < LightRadius : Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[actor.Index];
+        var seen = Gathered ? actor.Goal.DistanceTo(LightAt) < LightRadius : Step is Step.Truth or Step.Replay || _sight.BodiesSeen(LiveStance, LiveSpots)[actor.Index];
         if (InTheWay(actor)) actor.Rig.Hide();
         else actor.Rig.Show(seen || actor == _runner ? Drawn.Seen : Drawn.Unseen);
         if (Gathered && actor == _runner)
@@ -596,14 +655,15 @@ internal sealed partial class Stage(GameData rules) : Node3D
             actor.Pose = Acting.Run(going, Facing(actor.Home, actor.Goal), time * 9);
         }
         else if (Gathered && actor.Goal != actor.Home) actor.Pose = Complain(actor, time);
-        else if (Step == Step.Run)
+        else if (Playing && !_now!.IsSetPiece)
         {
-            // Everybody is already moving when we join them.
-            var from = actor.Home + new Vector3(Mathf.Sin(actor.Index * 2.4f), 0, Mathf.Cos(actor.Index * 2.4f)) * 3.2f;
-            var t = Mathf.Clamp((float)StepClock / (RunLength - 0.15f), 0, 1);
-            var yaw = actor == _attacker || actor == _defender ? Facing(_defender!.Home, _attacker!.Home) : Facing(from, actor.Home);
-            if (actor == _attacker || actor == _defender) from = actor.Home - (_attacker!.Home - _defender!.Home).Normalized() * 3.4f;
-            actor.Pose = Acting.Run(from.Lerp(actor.Home, t), yaw, time * 10 + actor.Index);
+            // Everybody else goes the same way at a jog, and is where the rules say when it happens.
+            var since = ActTime - Acting.ContactOf(_now.Incident!.Situation.Kind);
+            var away = Mathf.Min(since, 0.5f) * Mathf.Min(_speed, 1.8f);
+            var ball = _ball.Position with { Y = 0 };
+            var root = actor.Home + _go * away;
+            actor.Pose = since < 0.5f ? Acting.Run(root, Mathf.LerpAngle(Facing(Vector3.Zero, _go), Facing(root, ball), 0.45f), time * 7 + actor.Index * 1.3f)
+                : Acting.Stand(root, Facing(root, ball), time, actor.Index);
         }
         else actor.Pose = Wait(actor, time, corner);
     }
@@ -668,7 +728,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
             pose = pose with { Yaw = Mathf.LerpAngle(pose.Yaw, Facing(actor.Home, partner.Home), 0.35f), Hip = 0.84f, Pelvis = pose.Pelvis + new Vector3(0.14f, 0, 0), Root = actor.Home + along * Mathf.Sin(time * 5 + actor.Index) * 0.03f,
                 HandR = new(-0.2f, -0.1f, 0.38f), HandL = new(0.3f, -0.28f, 0.1f) };
         }
-        if (actor.Home.Z < 1.5f) pose = Guard(pose, actor.Home, new(corner.X * 0.3f, 0, 8));
+        if (_now.Place.Local(actor.Home).Z < 1.5f) pose = Guard(pose, actor.Home, _now.Place.At(new((float)_now.KickSpot.X * 0.3f, 0, 8)));
         if (!Acting_) return pose;
         var jump = actor.Home.DistanceTo(_attacker!.Home) < 6 && _act is > 1 and < 2 ? Mathf.Max(0, Mathf.Sin((_act - 1.0f - actor.Index % 3 * 0.1f) * 3.6f)) : 0;
         return (pose with { Yaw = Facing(actor.Home, ball) }).To(Acting.Leap(actor.Home, Facing(actor.Home, ball), 1.15f), jump);
@@ -679,35 +739,37 @@ internal sealed partial class Stage(GameData rules) : Node3D
 
     private void PoseExtra(Vector3 corner, float time)
     {
-        if (_linesman is not null && _now!.Scene.FreeKick is { } kick)
+        if (_linesman is not null)
         {
-            var at = _now.Place.World(kick.ByWall);
-            var watch = Acting.Stand(at, Facing(at, _now.Place.World(_now.Scene.Spots[kick.Wall[0]])), time, 3);
-            _linesman.Take(watch with { HandR = new(-0.2f, 0.42f + Mathf.Sin(time * 2) * 0.03f, 0.1f) });
+            var minding = _now!.Scene.FreeKick is { Minder: WallMinder.Linesman } kick ? kick : null;
+            var watching = minding is not null ? _now.Place.World(_now.Scene.Spots[minding.Wall[0]]) : _attacker is null ? _now.Place.World(new(0, 8)) : Middle;
+            var watch = Acting.Stand(_linesmanAt, Facing(_linesmanAt, watching), time, 3);
+            _linesman.Take(minding is null ? watch : watch with { HandR = new(-0.2f, 0.42f + Mathf.Sin(time * 2) * 0.03f, 0.1f) });
             _linesman.Show(Drawn.Seen);
             _flag.Visible = true;
-            _flag.Transform = new(new Basis(Vector3.Up, watch.Yaw + 0.5f), _linesman.RightHand + new Vector3(0, 0.3f, 0));
+            _flag.Transform = new(new Basis(Vector3.Up, watch.Yaw + 0.5f), _linesman.RightHand + new Vector3(0, minding is null ? -0.2f : 0.3f, 0));
         }
         if (_extra is null) return;
-        var left = corner.X < 0;
-        if (_now!.Scene.FreeKick is not null)
+        var left = _now!.KickSpot.X < 0;
+        var (goal, turn) = (_now.Place.Goal, _now.Place.Turn);
+        if (_now.Scene.FreeKick is not null)
         {
             // Three steps back, a deep breath, and then the run-up.
-            var back = corner + corner.Normalized() * 2.6f + new Vector3(left ? -0.8f : 0.8f, 0, 0);
+            var back = corner + (corner - goal).Normalized() * 2.6f + _now.Place.Way(new(left ? -0.8f : 0.8f, 0, 0));
             var t = Step == Step.Kick ? Mathf.Clamp((float)StepClock / 0.35f, 0, 1) : _attacker is null ? 0 : 1;
             _extra.Show(!Gathered || corner.DistanceTo(LightAt) < LightRadius ? Drawn.Seen : Drawn.Unseen);
             _extra.Take(t is > 0 and < 1 ? Acting.Run(back.Lerp(corner, t), Facing(back, corner), time * 12)
-                : Acting.Stand(back.Lerp(corner, t), Facing(back, Vector3.Zero), time) with { HandL = new(0.3f, -0.34f, 0.1f), HandR = new(-0.3f, -0.34f, 0.1f) });
+                : Acting.Stand(back.Lerp(corner, t), Facing(back, goal), time) with { HandL = new(0.3f, -0.34f, 0.1f), HandR = new(-0.3f, -0.34f, 0.1f) });
             return;
         }
         if (_now.IsSetPiece)
         {
             _extra.Show(Drawn.Seen);
-            _extra.Take(Step == Step.Kick ? Acting.Run(corner, left ? 1.3f : -1.3f, 5) : Acting.Stand(corner - new Vector3(left ? 0.9f : -0.9f, 0, 0), left ? 1.4f : -1.4f, time));
+            _extra.Take(Step == Step.Kick ? Acting.Run(corner, turn + (left ? 1.3f : -1.3f), 5) : Acting.Stand(corner - _now.Place.Way(new(left ? 0.9f : -0.9f, 0, 0)), turn + (left ? 1.4f : -1.4f), time));
             return;
         }
-        _extra.Show(!Gathered && (Step is Step.Truth or Step.Replay || _sight.BodiesSeen(Stance, Spots)[^1]) ? Drawn.Seen : Drawn.Unseen);
-        _extra.Take(Guard(Acting.Stand(_extraHome, 0, time, 4), _extraHome, _ball.Position with { Y = 0 }));
+        _extra.Show(!Gathered && (Step is Step.Truth or Step.Replay || _sight.BodiesSeen(LiveStance, LiveSpots)[^1]) ? Drawn.Seen : Drawn.Unseen);
+        _extra.Take(Guard(Acting.Stand(_extraHome, turn, time, 4), _extraHome, _ball.Position with { Y = 0 }));
     }
 
     /// <summary>Where the ball comes in from: the corner flag, the free kick, or somebody's pass.</summary>
@@ -721,15 +783,17 @@ internal sealed partial class Stage(GameData rules) : Node3D
                 var far = Mathf.Min(9, line.Length() - 0.5f);
                 return Middle + line.Normalized() * far + Vector3.Up * (far < 8.5f ? 1.0f : 4.2f);
             }
-            var towards = _now.IsSetPiece ? new Vector3(_now.Scene.CornerFromLeft ? -34 : 34, 0, 0) - Middle : (_defender!.Home - _attacker!.Home).Rotated(Vector3.Up, 0.9f);
-            return Middle + towards.Normalized() * 9 + Vector3.Up * (_now.IsSetPiece ? 4.2f : 0.8f);
+            if (_now.IsSetPiece) return Middle + ((_now.Kick - Middle) with { Y = 0 }).Normalized() * 9 + Vector3.Up * 4.2f;
+            // Somebody plays it to him: a team-mate if there is one about, or somebody we never saw.
+            var mate = _actors.Where(a => a != _attacker && a.Body.Player.Side == _attacker!.Body.Player.Side && a.Home.DistanceTo(Middle) > 5).MinBy(a => Mathf.Abs(a.Home.DistanceTo(Middle) - 12));
+            return mate is null ? Middle - _go * 16 : mate.Home - _go * Mathf.Min(_speed, 1.8f) * 3.5f;
         }
     }
 
     private void MoveBall(Vector3 corner)
     {
         if (_attacker is null) _ball.Position = corner + new Vector3(0, 0.15f, _now!.Scene.FreeKick is null ? 0.3f : 0);
-        else if (Step is Step.Run or Step.Title) _ball.Position = BallFrom with { Y = 0.15f };
+        else if (Step == Step.Title) _ball.Position = Middle + _go * 0.8f + Vector3.Up * 0.15f;
         else if (Step == Step.Kick)
         {
             var wait = _now!.Scene.FreeKick is null ? 0 : 0.35f; // The taker needs his run-up.
@@ -746,11 +810,10 @@ internal sealed partial class Stage(GameData rules) : Node3D
         var (attacker, defender) = (_attacker!, _defender!);
         var incident = _now!.Incident!;
         var hidden = Step == Step.Watch && _now.Level == SightLevel.Unseen;
-        var time = Mathf.Min(_act, Acting.Length + 0.5f);
-        var now = hidden
-            ? Acting.Unseen(attacker.Home, defender.Home, BallFrom, time)
-            : Acting.Act(incident.Truth.Id, incident.Situation.Kind, attacker.Home, defender.Home, BallFrom, time);
-        if (hidden) foreach (var actor in new[] { attacker, defender }) actor.Rig.Show(Drawn.Unseen);
+        var time = Mathf.Min(ActTime, Acting.Length + 0.3f);
+        var kind = incident.Situation.Kind;
+        var now = Acting.Act(hidden ? Acting.Unseen : incident.Truth.Id, kind, new(attacker.Home, defender.Home, BallFrom, _go, _speed, _now.Style), time);
+        foreach (var actor in new[] { attacker, defender }) actor.Rig.Show(hidden ? Drawn.Unseen : Drawn.Seen);
         (attacker.Pose, defender.Pose) = (now.Attacker, now.Defender);
         _ball.Position = now.Ball;
 
@@ -764,7 +827,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
         for (var i = 0; i < 2; i++)
         {
             var index = _past.Count - 1 - (i + 1) * 3;
-            if (hidden || index < 0 || _act is < 0.9f or > 2.1f)
+            if (Eyes || index < 0 || _act is < 0.9f or > 2.1f)
             {
                 attacker.Trail[i].Hide();
                 defender.Trail[i].Hide();
@@ -796,7 +859,7 @@ internal sealed partial class Stage(GameData rules) : Node3D
 
     private void PoseReferee(float time)
     {
-        var target = Gathered ? (_attacker!.Goal + _defender!.Goal) / 2 : Step is Step.Report or Step.HalfTime ? _eyeGoal : _now!.Place.World(Stance.LookAt);
+        var target = Gathered ? (_attacker!.Goal + _defender!.Goal) / 2 : Step is Step.Report or Step.HalfTime || _now is null ? _eyeGoal : _now.Place.World(Stance.LookAt);
         var yaw = Facing(RefereeAt, target);
         var stand = Acting.Stand(RefereeAt, yaw, time, 5) with { HandL = new(0.2f, -0.36f, 0.05f) };
         var decision = _now?.Decision ?? default;
@@ -817,6 +880,8 @@ internal sealed partial class Stage(GameData rules) : Node3D
         if (Tired > 0.65f && Step is Step.Stand or Step.Report or Step.HalfTime)
             pose = pose with { Hip = 0.8f, Pelvis = new(0.75f + Mathf.Sin(time * 5) * 0.05f, 0, 0), Head = new(-0.35f, 0, 0), HandL = new(0.1f, -0.42f, 0.24f), HandR = new(-0.1f, -0.42f, 0.24f) };
         if (Step == Step.Card) pose = stand.To(pose, Mathf.SmoothStep(0.1f, 0.4f, (float)StepClock));
+        if (Eyes && _eye.DistanceTo(RefereeAt + Vector3.Up * 1.7f) < 3) _referee.Hide(); // We are looking out of her head.
+        else _referee.Show(Drawn.Seen);
         _referee.Take(pose);
         if (Step is not (Step.Card or Step.After) || decision.Card == Card.None || (Step == Step.Card && StepClock < 0.15)) return;
         _cardProp.Visible = true;
@@ -848,20 +913,22 @@ internal sealed partial class Stage(GameData rules) : Node3D
         }
         else
         {
-            var area = _sight.AreaInView(Stance, Spots, 255);
-            for (var i = 0; i < 256; i++) sight[i] = (float)area[i + 1].DistanceTo(Stance.Position);
-            var (at, look) = (_now.Place.World(Stance.Position), _now.Place.World(Stance.LookAt));
+            var stance = LiveStance;
+            var area = _sight.AreaInView(stance, LiveSpots, 255);
+            for (var i = 0; i < 256; i++) sight[i] = (float)area[i + 1].DistanceTo(stance.Position);
+            var (at, look) = (_now.Place.World(stance.Position), _now.Place.World(stance.LookAt));
             width = Mathf.DegToRad((float)rules.Sight.ConeDegrees);
             from = Mathf.Atan2(look.Z - at.Z, look.X - at.X) - width / 2;
             centre = at;
         }
-        var swirl = _attacker is null || Step is Step.Stand or Step.Aim ? _now is null ? RefereeAt : new(0, 0, 9) : Middle;
+        var swirl = _attacker is null || Step is Step.Stand or Step.Aim ? _now is null ? RefereeAt : _now.Place.At(new(0, 0, 9)) : Middle;
         _swirlAt = Step == Step.Title || _swirlAt.DistanceTo(swirl) > 40 ? swirl : _swirlAt.Lerp(swirl, 0.12f);
         _pitch.SetShaderParameter("sight", sight);
         _pitch.SetShaderParameter("referee", new Vector2(centre.X, centre.Z));
         _pitch.SetShaderParameter("cone_from", from);
         _pitch.SetShaderParameter("cone_width", width);
         _pitch.SetShaderParameter("cone_on", ShowCone ? 1f : 0f);
+        _pitch.SetShaderParameter("cone_edges", Eyes ? 0f : 1f);
         _pitch.SetShaderParameter("heat", _shownHeat);
         _pitch.SetShaderParameter("turned", _swirl);
         _pitch.SetShaderParameter("redraw", (float)(_redraws % 97));

@@ -33,7 +33,7 @@ internal sealed partial class Main : Node3D
     public HashSet<int> Raised { get; } = [];
     public int? Kept { get; private set; }
     public bool BigCall { get; private set; }
-    public Decision? LinesmanSays => Match.LinesmanSays;
+    public Advice? LinesmanSays => Match.LinesmanSays;
     /// <summary>The time left to decide, or null if there is no hurry.</summary>
     public double? TimeLeft { get; private set; }
     public bool TooSlow { get; private set; }
@@ -149,8 +149,9 @@ internal sealed partial class Main : Node3D
     private void Load()
     {
         var corner = Match.Phase == Phase.Positioning;
-        var place = corner ? Placement.SetPiece : Placement.OpenPlay(Match.Scene, Match.Current!.Situation.InBox, (int)(Seed % 100_000) * 8 + Match.CallsMade);
-        Happenings.Add(new(Match.Scene, place, Match.CallsMade));
+        // Home attack one end before half-time and the other end after it.
+        var place = new Placement(Match.Scene.Attackers == Side.Away != Match.CallsMade >= _data.Match.Moments.Count / 2);
+        Happenings.Add(new(Match.Scene, place, Match.CallsMade) { Style = new Random((int)(Seed % 100_000) * 8 + Match.CallsMade).Next(1000) });
         if (!corner) Witness();
         (Result, Blamed, Kept, BigCall, TooSlow, PointedPair, News) = (null, null, null, false, false, -1, []);
         Raised.Clear();
@@ -164,7 +165,7 @@ internal sealed partial class Main : Node3D
     private void Begin()
     {
         _hover = Now.Scene.RefereeStart;
-        Go(Now.IsSetPiece ? Step.Stand : Step.Run, cut: Now.IsSetPiece);
+        Go(Now.IsSetPiece ? Step.Stand : Step.Run, cut: true);
     }
 
     public void CarryOn()
@@ -418,6 +419,7 @@ internal sealed partial class Main : Node3D
         switch (key.Keycode)
         {
             case Key.Space or Key.Enter: Hurry(); break;
+            case Key.L when !Stage.Eyes && Step != Step.Title: _overlay.ToggleLaws(); break;
             case Key.Tab: _overlay.ToggleTuning(); break;
             case Key.F10: SetFast(GetWindow().ContentScaleMode != Window.ContentScaleModeEnum.Viewport); break;
             case Key.F11: GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
@@ -466,7 +468,8 @@ internal sealed partial class Main : Node3D
     private void Back()
     {
         if (Step == Step.Aim) Go(Step.Stand);
-        if (Step == Step.Decide) Blame(null);
+        if (_overlay.IsReading) _overlay.ToggleLaws();
+        else if (Step == Step.Decide) Blame(null);
     }
 
     private void Blow(float seconds)

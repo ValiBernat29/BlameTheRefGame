@@ -1,6 +1,6 @@
 {
   "pairGap": 1.0,
-  "openPlay": { "nearest": 8, "spread": 11, "perMissingLeg": 0.8, "angleSpread": 55, "bystanders": 8, "bystandersFrom": 3.0, "bystandersTo": 14.0 },
+  "openPlay": { "nearest": 8, "spread": 11, "perMissingLeg": 0.8, "angleSpread": 55, "handballGap": 3.6, "bystanders": 8, "bystandersFrom": 3.0, "bystandersTo": 14.0 },
   "linesmanAt": 35,
   "corner": {
     "tells": 2,

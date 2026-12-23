@@ -6,6 +6,7 @@ uniform float twist = 3.6;
 uniform float turned = 0.0;
 uniform float redraw = 0.0;
 uniform float cone_on = 0.0;
+uniform float cone_edges = 1.0;
 uniform float big_call = 0.0;
 uniform vec2 centre = vec2(0.0, 7.0);
 uniform vec2 referee = vec2(0.0, 24.0);
@@ -74,9 +75,12 @@ void fragment() {
 
 	// Chalk.
 	vec2 c = p + shake * 0.35;
+	if (c.y > 52.5) c = vec2(-c.x, 105.0 - c.y); // Both halves are the same.
 	float chalk = segment(c, vec2(-34, 0), vec2(34, 0));
 	chalk = min(chalk, min(segment(c, vec2(-34, 0), vec2(-34, 105)), segment(c, vec2(34, 0), vec2(34, 105))));
-	chalk = min(chalk, min(segment(c, vec2(-34, 52.5), vec2(34, 52.5)), segment(c, vec2(-34, 105), vec2(34, 105))));
+	chalk = min(chalk, segment(c, vec2(-34, 52.5), vec2(34, 52.5)));
+	chalk = min(chalk, abs(length(c - vec2(0, 52.5)) - 0.14));
+	if (abs(c.x) < 34.0 && c.y > 0.0) chalk = min(chalk, abs(length(vec2(34.0 - abs(c.x), c.y)) - 1.0));
 	chalk = min(chalk, abs(length(c - vec2(0, 52.5)) - 9.15));
 	chalk = min(chalk, min(segment(c, vec2(-20.15, 0), vec2(-20.15, 16.5)), segment(c, vec2(20.15, 0), vec2(20.15, 16.5))));
 	chalk = min(chalk, segment(c, vec2(-20.15, 16.5), vec2(20.15, 16.5)));
@@ -89,7 +93,7 @@ void fragment() {
 	colour = mix(colour, hex(0xfbf0d6), on_line * (lit ? 0.95 : 0.42));
 
 	// The edges of the cone, in the referee's yellow.
-	if (cone_on > 0.5 && cone_width < 6.0 && away < 30.0 && away > 0.7) {
+	if (cone_on * cone_edges > 0.5 && cone_width < 6.0 && away < 30.0 && away > 0.7) {
 		float edge = min(abs(sin(angle)) * away + (cos(angle) < 0.0 ? 99.0 : 0.0), abs(sin(angle - cone_width)) * away + (cos(angle - cone_width) < 0.0 ? 99.0 : 0.0));
 		float dash = step(fract(away * 0.72 + noise(vec2(redraw, 3.0)) * 0.12), 0.68);
 		colour = mix(colour, hex(0xffd21a), (1.0 - smoothstep(0.06, 0.11, edge)) * dash);

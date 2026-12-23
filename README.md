@@ -8,7 +8,7 @@ This is **Test A**: one match, to find out whether it is fun, now drawn in the s
 
 Open `Game/project.godot` in Godot 4.8 (.NET edition, with the .NET 10 SDK installed) and press F5.
 
-Watch each incident on the pitch, click whoever is to blame, and pick a card. Every option shows what it does to Authority and Heat before you choose. At corners and free kicks, click where to stand, then where to look (right-click goes back). Before the kick, click two players who are at it for a quiet word. At free kicks, choose who minds the wall.
+You see each incident once, from where the referee stands. Click whoever is to blame, and pick a card. The Laws of the Game decide what was right: press L for the short version. Every option shows what it does to Authority and Heat before you choose. At corners and free kicks, click where to stand, then where to look (right-click goes back). Before the kick, click two players who are at it for a quiet word. At free kicks, choose who minds the wall.
 
 Space moves on, Tab opens sliders for the drawing and shows the speed, F10 swaps a sharper picture for a faster one, F11 is full screen.
 

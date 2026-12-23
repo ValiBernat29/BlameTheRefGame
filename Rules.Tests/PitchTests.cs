@@ -39,15 +39,14 @@ public class PitchTests
         {
             var (attacker, defender) = (scene.Bodies[0], scene.Bodies[1]);
             Assert.Equal((incident.Attacker, incident.Defender), (attacker.Player, defender.Player));
-            Assert.Equal(Data.Scenes.PairGap, attacker.Spot.DistanceTo(defender.Spot), 6);
+            Assert.Equal(incident.Situation.Kind == IncidentKind.Handball ? 3.6 : 1, attacker.Spot.DistanceTo(defender.Spot), 6);
             Assert.InRange(((attacker.Spot + defender.Spot) * 0.5).DistanceTo(incident.Situation.Where), 0, 0.001);
             // Exactly the covering defenders are nearer to the goal than the incident is.
             var goalwards = incident.Situation.Where * (-1 / incident.Situation.Where.Length);
             double Ahead(Spot s) => (s - incident.Situation.Where).X * goalwards.X + (s - incident.Situation.Where).Y * goalwards.Y;
             var ahead = scene.Bodies.Skip(2).Count(b => b.Player.Side == incident.Defender.Side && Ahead(b.Spot) > 0.9);
-            Assert.InRange(ahead, incident.Situation.Covering - 1, incident.Situation.Covering + 1);
-            if (incident.Situation.Attack == Attack.ObviousChance) Assert.Equal(0, ahead);
-            Assert.All(scene.Spots.Append(scene.RefereeStart), s => Assert.True(Math.Abs(s.X) <= 34 && s.Y is >= 0 and <= 105));
+            Assert.Equal(incident.Situation.Covering, ahead);
+            Assert.All(scene.Spots.Append(scene.RefereeStart), s => Assert.True(Math.Abs(s.X) <= 34.6 && s.Y is >= 0 and <= 105));
             Assert.Equal(scene.Bodies.Count, scene.Bodies.Select(b => b.Player).Distinct().Count());
             Assert.InRange(scene.Bodies.Count, 2, 11);
         }

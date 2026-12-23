@@ -3,6 +3,7 @@ namespace BlameTheRef.Game;
 /// <summary>
 /// Plays a match with real clicks, checks it as it goes and saves pictures. Run with:
 /// godot --path Game -- --autoplay=FOLDER [--seed=N] [--style=right|reds|big|tools|slow] [--extra]
+/// Or, with --style=gallery [--only=ID] [--from=METRES], takes pictures of everything that can happen.
 /// </summary>
 internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
 {
@@ -21,7 +22,8 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
     {
         try
         {
-            await PlayMatch(Argument("seed") ?? "1");
+            if (_style == "gallery") await ShowEverything();
+            else await PlayMatch(Argument("seed") ?? "1");
             GD.Print("AUTOPLAY OK");
             GetTree().Quit();
         }
@@ -32,6 +34,59 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         }
     }
 
+    /// <summary>Every truth there is, through the referee's eyes and then from the side.</summary>
+    private async Task ShowEverything()
+    {
+        var data = main.Data;
+        await Wait(0.5);
+        overlay.Hide();
+        // Until just before the contact, nothing may show which of them it is going to be. A shirt is held from early on.
+        foreach (var odds in data.Incidents.Truths.Where(t => t.Kind != IncidentKind.ShirtPull))
+            for (var style = 0; style < 16; style++)
+                foreach (var speed in new[] { 0f, 5f })
+                    for (var time = -2.5f; time < Acting.ContactOf(odds.Kind) - 0.45f; time += 0.05f)
+                    {
+                        var cast = new Cast(new(0.4f, 0, 0.3f), new(-0.4f, 0, -0.3f), new(3, 1, 9), Vector3.Forward, speed, style);
+                        var (it, any) = (Acting.Act(odds.Id, odds.Kind, cast, time), Acting.Act(Acting.Unseen, odds.Kind, cast, time));
+                        Expect(Same(it.Attacker, any.Attacker) && Same(it.Defender, any.Defender) && it.Ball.DistanceTo(any.Ball) < 0.002f && it.Holding == any.Holding, $"{odds.Id} gives itself away at {time:0.00}.");
+                    }
+        foreach (var odds in data.Incidents.Truths.Where(t => Argument("only") is not { } only || only.Split(',').Contains(t.Id)))
+        {
+            var seed = int.Parse(Argument("seed") ?? "1");
+            var rng = new Rng((ulong)seed);
+            var players = data.Teams.AtKickOff().ToList();
+            var moment = odds.Kind == IncidentKind.ShirtPull ? Moment.Corner : Moment.OpenPlay;
+            Happening happening;
+            do
+            {
+                var incident = data.Incidents.Create(rng, new(moment, 40, players), 2);
+                incident = incident with { Truth = odds.In(incident.Situation) };
+                var scene = data.Scenes.Create(rng, moment, incident, players, data.Teams, 0);
+                var bodies = scene.Bodies.Select(b => b.Player).ToList();
+                var (a, d) = (bodies.IndexOf(incident.Attacker), bodies.IndexOf(incident.Defender));
+                if (moment == Moment.Corner) (a, d) = (scene.Pairs[0].Attacker, scene.Pairs[0].Defender);
+                incident = incident with { Attacker = bodies[a], Defender = bodies[d] };
+                var middle = (scene.Spots[a] + scene.Spots[d]) * 0.5;
+                var stance = new Stance(moment == Moment.Corner ? middle + new Spot(7, 6) * (double.Parse(Argument("from") ?? "9.2") / 9.2) : scene.RefereeStart, middle);
+                happening = new(scene, new(seed % 2 == 0), 0) { Style = seed, Incident = incident, Stance = stance, Level = new Sight(data.Sight).LevelOf(stance, scene.Spots, a, d) };
+            }
+            while (happening.Incident.Situation.Kind != odds.Kind || happening.Level == SightLevel.Unseen);
+            Stage.Load(happening, new Sight(data.Sight));
+            foreach (var step in new[] { Step.Watch, Step.Replay })
+            {
+                Stage.Go(step, cut: true);
+                foreach (var at in new[] { 0.9f, Acting.ContactOf(odds.Kind) + 0.04f, Acting.ContactOf(odds.Kind) + 0.35f, 2.7f })
+                {
+                    await Until(() => Stage.ActedFor >= at);
+                    await Shot($"{odds.Id}-{step}-{at:0.0}");
+                }
+            }
+        }
+    }
+
+    private static bool Same(Pose a, Pose b) =>
+        Mathf.Abs(a.Hip - b.Hip) + Mathf.Abs(Mathf.AngleDifference(a.Yaw, b.Yaw)) + new[] { a.Root - b.Root, a.Pelvis - b.Pelvis, a.Chest - b.Chest, a.Head - b.Head, a.HandL - b.HandL, a.HandR - b.HandR, a.FootL - b.FootL, a.FootR - b.FootR }.Sum(v => v.Length()) < 0.01f;
+
     private async Task PlayMatch(string seed)
     {
         await Wait(1);
@@ -39,6 +94,10 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         await Click("How");
         await Wait(0.3);
         await Shot("how");
+        await Click("Laws");
+        await Wait(0.3);
+        await Shot("laws");
+        await Click("Laws");
         if (Argument("extra") is not null) await Click("Extra");
         overlay.Number!.Text = seed;
         await Click("Kick");
@@ -125,16 +184,27 @@ internal sealed partial class AutoPlay(Main main, Overlay overlay) : Node
         }
         await Until(() => main.Step == Step.Watch);
         var incident = main.Now.Incident!;
-        GD.Print($"{match.CallsMade + 1}: {match.Scene.Moment}, {incident.Truth.Id}, {main.Now.Level}, box {incident.Situation.InBox}, advantage {incident.Situation.AdvantageOn}, Authority {match.Authority}, Heat {match.Heat}, Nerve {match.Nerve}, Legs {match.Legs}");
-        await Wait(1.35);
-        await Shot($"watch-{main.Now.Level}");
-        if (Stage.Again) await PressKey(Key.Space);
-        await Until(() => main.Step == Step.Decide || Stage.Again);
-        if (main.Step == Step.Watch) { await Wait(1.9); await Shot("slow"); await PressKey(Key.Space); }
+        GD.Print($"{match.CallsMade + 1}: {match.Scene.Moment}, {incident.Truth.Id}, {main.Now.Level}, {incident.Situation.Attack}, {incident.Situation.Where.X:0},{incident.Situation.Where.Y:0}, box {incident.Situation.InBox}, linesman {match.LinesmanMetres:0} m {match.LinesmanPercent:0}%, advantage {incident.Situation.AdvantageOn}, Authority {match.Authority}, Heat {match.Heat}, Nerve {match.Nerve}, Legs {match.Legs}");
+        await Wait(0.8);
+        await Shot($"before-{main.Now.Level}");
+        await Wait(0.55);
+        await Shot($"watch-{main.Now.Level}-{incident.Truth.Id}");
+        await Wait(0.5);
+        await Shot("fell");
         await Until(() => main.Step == Step.Decide);
+        Expect((Stage.Excuse is null) == (main.Now.Level != SightLevel.Unseen), "The excuse is wrong.");
         Expect(main.TimeLeft is not null == (match.SecondsToDecide is not null && !match.Hand.Any(main.IsNew)), "The clock is wrong.");
         await Wait(1.6);
         await Shot("decide");
+        if (match.CallsMade == 1)
+        {
+            await PressKey(Key.L);
+            Expect(overlay.IsReading, "The Laws didn't open.");
+            await Wait(0.2);
+            await Shot("book");
+            await PressKey(Key.L);
+            Expect(!overlay.IsReading, "The Laws didn't close.");
+        }
         if (Clever && match.WhyNotLookAgain() is null)
         {
             var nerve = match.Nerve;

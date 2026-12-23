@@ -34,6 +34,8 @@ A roguelike about being a football referee. You climb from park pitches to the b
 
 **Calls are a trade.** The crowd is at home. A call against the away side wins Authority and cools the match, one against the home side does the opposite, and a card buys Authority with Heat. Every incident offers a way up and a way down, and the truth is a third pull that agrees with neither.
 
+**Taking sides costs.** One call against a team is a call. From the third in a row, everybody in the ground is counting, and each further one costs more. So the easy way up runs out, whoever is right.
+
 **Important rule: no leaks.** Authority and Heat react to how *popular* a call is, not to whether it was correct. Correctness stays hidden until full time, unless an effect explicitly plays the replay (Big Calls, *Make an example*).
 
 ## 3. A match (about 5 minutes)
@@ -43,6 +45,8 @@ A roguelike about being a football referee. You climb from park pitches to the b
 3. **Half-time:** choose one: talk to the captains (Heat), stand in the tunnel (Authority), or tea and a sit-down (Nerve and Legs).
 4. **Second half:** the same rhythm, with players reacting to first-half calls.
 5. **Final whistle:** accuracy is revealed and the result decides the next path.
+
+**The teams change ends at half-time**, and incidents happen all over the pitch: midfield, both wings, deep in a half, on the break, through on goal and in the box.
 
 **Small incidents** are seen from wherever you ended up. **Big moments** (corners, free kicks, counter-attacks, penalties) let you choose a position first.
 
@@ -64,13 +68,32 @@ The player never steers the referee directly. The game pauses on a tactical map 
 **Fairness:** a safe spot always gives a reasonable chance. A smart spot gives a better one if the clues were read correctly.
 
 **Rewards for a smart read**
-- **Sharper drawing:** the incident is seen in full detail.
+- **A better view:** everything is seen through the referee's own eyes, once and at full speed, with whoever is in the way in the way. Closer means bigger, and nobody in between.
 - **Presence:** the call costs less Authority.
 - **Prevention:** a spotted problem can be warned before the kick, cooling Heat and possibly stopping the foul.
 
 If you didn't see it, you can admit that and ask the linesman, who may be wrong.
 
 ## 5. Calls
+
+**The Laws of the Game decide what is right.** An incident is stored as facts: what was done, by whom, how hard, and whether it was on purpose. `Rules/Law.cs` turns those facts, and what the attack was worth, into the one right call, with the reasons. Nobody types in a verdict, so the same facts in the same place always deserve the same call. Page numbers are from the Laws of the Game 2026/27.
+
+| Question | Answer | Page |
+|---|---|---|
+| How bad was the challenge? | Careless: no card. Reckless: yellow. Excessive force: red. Winning the ball first excuses nothing | 115 |
+| Handball? | Only if the arm makes the body bigger or goes to the ball | 116 |
+| Holding? | Only if it stops him moving. At a corner or free kick it is a yellow too | 116, 230 |
+| Shoulder to shoulder? | Fair | 119 |
+| Simulation? | Yellow. Falling over isn't simulation | 122 |
+| Did it stop a promising attack? | Yellow. Not for a penalty, if he tried for the ball or didn't mean the handball | 122 |
+| Did it deny an obvious chance? | Red. For a penalty, if he tried for the ball or didn't mean the handball: yellow | 123, 124 |
+| Advantage? | The attack wasn't stopped: no yellow for that, and a yellow in place of a red for an obvious chance. Not for serious foul play | 120 |
+
+The Laws leave "promising" and "obvious" to judgement. This game needs numbers, so it uses its own and always shows them: section 14.
+
+Two simplifications: simulation restarts with an indirect free kick in the Laws and with an ordinary one here, and an attacker's foul never counts as stopping an attack.
+
+The Laws in short are in the game, on the title page and under **L**. At full time every call comes with the reason and the page.
 
 **The decision is always free and always complete:** play on, advantage, free kick or penalty, combined with no card, yellow or red. This is what accuracy marks.
 
@@ -89,7 +112,7 @@ If you didn't see it, you can admit that and ask the linesman, who may be wrong.
 | Captain's word | 2 | 2 | He calms his team, and expects a favour later |
 | Quick restart | 1 | 1 | Cools the match, but you can't ask the linesman and the offender holds a grudge |
 
-**Worked example [start]:** late tackle by the home captain, angry crowd. Free kick and yellow costs 6 Authority and adds 14 Heat, before Brenda's own +5 for a card. A Quick restart takes 8 Heat off again.
+**Worked example [start]:** late tackle by the home captain, angry crowd. Free kick and yellow costs 6 Authority and adds 13 Heat, before Brenda's own +5 for a card. A Quick restart takes 6 Heat off again.
 
 **Findable by anyone (later):** The stare, Theatrical whistle, Ask the linesman.
 
@@ -174,7 +197,7 @@ Starts with the five basics, two *Whistle blasts* and one *Make an example*.
 
 | Tool | Nerve | Effect [start] |
 |---|---|---|
-| Whistle blast | 1 | This call costs 5 less Authority |
+| Whistle blast | 1 | +5 Authority, +4 Heat |
 | Make an example | 3 | Show a red and the replay plays: Heat -30 if right, +30 if wrong |
 | Take the register | 0 | If you show a card, draw 2 more tools |
 | I saw that | 1 | Warn a player. The next card you show him gives +4 Nerve, whether or not the card was right |
@@ -194,7 +217,7 @@ Starts with the five basics, two *Whistle blasts* and one *Make an example*.
 
 **A living sketch on a hypnotic pitch.** Players are drawn in loose pen, hatching and flat marker colour. The pitch is a swirl of strong colour. The full specification is in `ART_DIRECTION.md`, with target pictures in `reference/`.
 
-- **Main view:** a raised camera that shows the situation, Brenda's position and what she is missing. Low close-ups are for replays and Big Calls.
+- **Main view:** incidents are seen from where Brenda stands, at the height of her eyes, once. The raised camera is for choosing a position and for making the call. Side-on close-ups with a freeze at the contact are evidence: replays and full time only.
 - **The view cone is the interface.** Bright pitch is what she sees. Bodies cast blind spots behind them. Players she can't see are dotted guesses.
 - **Heat is colour and motion.** Green and blue when in control, red and orange when boiling, with a tighter and faster swirl.
 - **Big Calls take over the screen:** black and yellow, rays bursting from Brenda.
@@ -213,7 +236,7 @@ Plain shapes only. No art shaders.
 **In**
 - Brenda, with her starting tools and the rest of her pool available for testing
 - One fixture between two fixed teams
-- Tackles, dives and shirt pulls
+- Tackles, dives and shirt pulls (since then also chases, headers and handballs)
 - Corners as the only positioning moment, with view cone and blind spots
 - Authority, Heat, Nerve, Legs, hidden accuracy, Big Calls
 - Full-time report. Strikes are out of this test, so accuracy below 40% is reported as a failed match
@@ -270,26 +293,25 @@ Approved to start building with. All of them are **[start]** numbers, to be tune
 
 ### Authority and Heat for each call
 
-Each cell is Authority / Heat. "Goes against" means the side that loses out. Rows add up: a free kick and yellow against an angry home side is (-6 +1 -1) / (+7 +5 +2) = -6 / +14, the worked example in section 5.
+Each cell is Authority / Heat. "Goes against" means the side that loses out. Rows add up: a free kick and yellow against an angry home side is (-5 +0 -1) / (+6 +5 +2) = -6 / +13, the worked example in section 5.
 
 | Decision | Goes against home | Goes against away |
 |---|---|---|
-| Tackle or dive: play on | -7 / +5 | +2 / -4 |
-| Tackle or dive: advantage | -4 / +3 | +2 / -3 |
-| Tackle or dive: free kick, foul by the tackler | -6 / +7 | +4 / -2 |
-| Tackle or dive: free kick, dive | -7 / +9 | +4 / -1 |
-| Shirt pull: play on | -7 / +5 | +2 / -4 |
-| Shirt pull: free kick, either way | -6 / +7 | +4 / -2 |
-| Any foul in the box: penalty | -9 / +13 | +5 / -3 |
-| Add for a yellow | +1 / +5 | +2 / +3 |
-| Add for a red | -6 / +16 | +3 / +11 |
+| Play on | -6 / +4 | +1 / -3 |
+| Advantage | -3 / +2 | +1 / -2 |
+| Free kick, foul by the defender | -5 / +6 | +2 / -2 |
+| Free kick, foul or dive by the attacker | -6 / +8 | +2 / -1 |
+| The same in a tussle at a set piece | -5 / +6 | +2 / -2 |
+| Any foul by the defender in the box: penalty | -8 / +12 | +3 / -2 |
+| Add for a yellow | 0 / +5 | +1 / +4 |
+| Add for a red | -5 / +15 | +2 / +11 |
 | Add if Heat is 50 or more | -1 / +2 | none |
 
 - Brenda's +5 Heat for showing a card is extra.
-- Tackles and dives share rows on purpose. Separate numbers would tell the player which one it was.
+- Every kind of incident shares the same rows, except a tussle at a set piece. Separate numbers would tell the player what it was.
 - A decision always says who is penalised, so a dive can be given against the player who fell.
 - Playing on can't carry a card: it says nobody did anything wrong.
-- Shirt pulls have no advantage option in Test A.
+- A tussle at a set piece has no advantage option.
 
 ### Everything else
 
@@ -307,7 +329,8 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 | Stern lecture | The player commits no more fouls; +6 Heat |
 | Captain's word | -12 Heat. The next call against his team costs 4 more Authority and 6 more Heat |
 | Big Call tools | Right: the tools' numbers double. Wrong: they reverse. See the table below |
-| Ask the linesman | Free in Test A, right 75% of the time, +3 Heat |
+| Ask the linesman | +3 Heat. How often he is right depends on how far away he was: see below |
+| Taking sides | From the 3rd call in a row against the same team: 3 Authority and 4 Heat extra, then twice that, then three times |
 | Time runs out | Counts as play on, +5 Heat. No tools |
 
 ### What the resources do
@@ -319,34 +342,34 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 | Heat | From 50, 70 and 85 | 20, 14 and 9 seconds to decide. Below 50 there is no clock, nor with a tool in hand that the player has never had before |
 | Heat | 100 | Flashpoint: Authority -15, Heat back to 50 |
 | Nerve | 2 | A quiet word with one marked pair before a kick: -6 Heat, and that pair behaves. Once per kick |
-| Nerve | 1 | Look again at something seen but not sharply. Once per incident |
+| Nerve | 1 | Look again, slowly, at something you saw. Once per incident |
 | Legs | 1 per 6 m | Stand somewhere else before a corner or free kick |
 
-At half-time, one of: talk to the captains (-20 Heat), stand in the tunnel (+12 Authority), tea and a sit-down (+4 Nerve, +4 Legs). Everybody gets the usual 4 Legs back as well.
+At half-time, one of: talk to the captains (-14 Heat), stand in the tunnel (+8 Authority), tea and a sit-down (+4 Nerve, +4 Legs). Everybody gets the usual 4 Legs back as well.
 
-What the simulator says, over 5,000 matches each:
+What the simulator says, over 2,500 matches each:
 
 | Way of playing | Abandoned | Respected | Authority at the end |
 |---|---|---|---|
-| Careful, using everything | 0.6% | 74% | 76 |
-| Never has a quiet word | 0.9% | 69% | 74 |
-| Never moves before a kick | 0.4% | 67% | 74 |
-| Never looks again | 0.5% | 69% | 77 |
-| No tools | 3.4% | 41% | 56 |
-| Always right, but no tools, words, moves or second looks | 4.1% | 33% | 49 |
-| Always what the crowd wants | 0% | 3% | 100, and wrong two times in three |
-| Books somebody every time | 1.7% | 9% | 74, and wrong half the time |
+| Careful, using everything | 4.0% | 38% | 57 |
+| Never has a quiet word | 4.3% | 31% | 54 |
+| Never moves before a kick | 4.6% | 26% | 54 |
+| Never looks again | 3.8% | 33% | 60 |
+| No tools | 7.6% | 12% | 44 |
+| Always right, but no tools, words, moves or second looks | 11.4% | 3% | 34 |
+| Always what the crowd wants | 0% | 0% | 88, and wrong three times in four |
+| Books somebody every time | 10.7% | under 6% | 51, and wrong half the time |
 
-57% of the Careful bot's calls raise Authority and 38% lower Heat. Before this change no ordinary call could do either, and Authority started at its maximum.
+49% of the Careful bot's calls raise Authority and 18% lower Heat. In the version before, those were 57% and 38%, it was Respected in 74% of matches, and control came too easily.
 
 There was a sprint in open play for one version. It was taken out: it asked for a snap decision before there was anything to decide.
 
 ### Free kicks
 
-- A free kick given in open play outside the box has to be taken: it replaces the next corner, for the team that won it.
+- A free kick given in open play has to be taken if it is within 48 m of the goal it attacks. It replaces the next corner, and is taken from where the foul was, between 27 and 40 m out.
 - **You mind the wall:** -5 Heat, the wall stands at 9.15 m and trouble in it moves elsewhere 67% of the time. You start beside it, a long way from the box.
 - **The linesman minds the wall:** you start by the box. The wall creeps up to 7.2 m. He tells you what he saw in the wall without being asked and at no cost, but he can't help with the box.
-- In the wall there is only shirt pulling, and it is a free kick. In the box it is a penalty.
+- In the wall there is only shirt pulling and handball, and it is a free kick. In the box it is a penalty.
 
 ### Tools and Big Calls
 
@@ -356,8 +379,8 @@ There was a sprint in open play for one version. It was taken out: it asked for 
 |---|---|---|---|
 | Stern lecture | He commits no more fouls; +6 Heat | So does his team's likeliest offender; +6 Heat | He is wound up; +6 Heat |
 | Captain's word | -12 Heat; owes a favour | -24 Heat; owes a favour | +12 Heat; owes a favour |
-| Quick restart | -8 Heat; he is wound up | -16 Heat; he is wound up | +8 Heat; he is wound up |
-| Whistle blast | +6 Authority | +12 | -6 |
+| Quick restart | -6 Heat; he is wound up | -12 Heat; he is wound up | +6 Heat; he is wound up |
+| Whistle blast | +5 Authority, +4 Heat | +10, +4 Heat | -5, +4 Heat |
 | Make an example (red only) | -30 Heat if right, +30 if wrong | -60 Heat | +30 Heat |
 | Take the register (any card) | 2 more tools for the next incident | 4 more | 2 fewer |
 | I saw that | His next card gives +4 Nerve | +8 | -4 |
@@ -371,12 +394,31 @@ There was a sprint in open play for one version. It was taken out: it asked for 
 - A second yellow sends a player off. Players who are sent off take no further part.
 - Each team has one troublemaker, involved in about a third of its incidents. The two teams are in `Rules/Data/teams.json`.
 
+### Incidents
+
+Where open play happens, and how many defenders are covering, is drawn from `Rules/Data/incidents.json`. The covering defenders really stand between the incident and the goal.
+
+- **Promising attack:** within 45 m of goal, 2 or fewer covering.
+- **Obvious chance:** within 32 m, at most 18 m from the middle, nobody covering but the goalkeeper.
+- Neither applies while the ball is in the air between two players, or at a corner or free kick.
+
+| Looks like | What it may be |
+|---|---|
+| A tackle | Clean; he tripped over himself; careless; ball first and then the man; reckless; violent; a dive |
+| Two running for the ball | Shoulder to shoulder; clipped heels; a push; a pull on the shirt; the attacker's hand in his face; a dive |
+| Two jumping for it | Fair; climbing; a loose arm; a swung elbow; the attacker backing in |
+| Ball at an arm | Off the chest; arm tucked in; arm out; hand to ball; the attacker handles it |
+| A tussle at a set piece | Fair; a hand on the shirt that holds nobody back; held; all but undressed; the attacker pulling |
+
+Until just before the contact, all the truths of a kind look the same. How long somebody rolls about afterwards is random, and says nothing.
+
 ### Sight, corners and the linesman
 
 - A player is treated as a circle 0.3 m in radius. Markers stand 1 m apart.
-- In open play the referee starts 8 to 17 m away, plus 0.8 m for every Leg already spent, and within 55 degrees of side-on.
+- In open play the referee starts 8 to 19 m away, plus 0.8 m for every Leg already spent, within 55 degrees of side-on, and where possible on the other side of play from the linesman.
 - At a corner, two of the four marked pairs show a sign. Trouble is 3 times likelier at a pair with a sign, and 2 times likelier where the attacking team likes to aim (in its scouting note).
-- The linesman can be asked about any incident. His +3 Heat is added to the call.
-- A sharp view is shown twice and slowly, an ordinary view once at full speed, and an unseen incident not at all.
+- Each linesman keeps to one touchline and one half. Near the goal he is level with the second-last defender, and at a corner he is by the flag.
+- The linesman is right 90% of the time within 8 m, and 1.7% less for every metre beyond that, down to 30%. Beyond 20 m he can say who fouled whom but not which card. The game shows the distance and the odds before you ask.
+- Every incident is shown once at full speed. An unseen one shows a struggle that is the same whatever happened.
 - Trouble that a warning stops happens somewhere else instead.
 - Not in Test A yet: choosing what to prepare from the team sheet.

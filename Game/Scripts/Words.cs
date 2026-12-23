@@ -3,19 +3,106 @@ namespace BlameTheRef.Game;
 /// <summary>Everything the game says. Dry, British, played straight.</summary>
 internal static class Words
 {
-    public static string Truth(Incident i) => i.Truth.Id switch
+    /// <summary>What really happened, in one line.</summary>
+    public static string Truth(Incident i)
     {
-        "clean-tackle" => $"{i.Defender.Name} won the ball cleanly.",
-        "careless-tackle" => $"{i.Defender.Name} caught {i.Attacker.Name} late. A foul, nothing more.",
-        "reckless-tackle" => $"{i.Defender.Name} went through {i.Attacker.Name}'s shin. Reckless: a yellow.",
-        "violent-tackle" => $"{i.Defender.Name} went in studs up on {i.Attacker.Name}'s knee. A red, all day long.",
-        "dive" => $"Nobody touched {i.Attacker.Name}. A dive: a yellow.",
-        "fair-tussle" => $"{i.Attacker.Name} and {i.Defender.Name}, six of one. Play on.",
-        "held-shirt" => $"{i.Defender.Name} held {i.Attacker.Name}'s shirt. A {(i.Situation.InBox ? "penalty" : "free kick")}.",
-        "blatant-hold" => $"{i.Defender.Name} all but undressed {i.Attacker.Name}. A {(i.Situation.InBox ? "penalty" : "free kick")} and a yellow.",
-        "attacker-pulls" => $"{i.Attacker.Name} was the one doing the pulling. Free kick the other way.",
-        _ => i.Truth.Id,
-    };
+        var (a, d) = (i.Attacker.Name, i.Defender.Name);
+        return i.Truth.Id switch
+        {
+            "clean-tackle" => $"{d} won the ball cleanly, and {a} fell over the leg.",
+            "stumble" => $"{a} tripped over {a}. Nobody touched him, and he wasn't pretending.",
+            "careless-tackle" => $"{d} was late and caught {a}'s ankle.",
+            "ball-then-man" => $"{d} got the ball, and then all of {a}.",
+            "reckless-tackle" => $"{d} went through {a}'s shins.",
+            "violent-tackle" => $"{d} went in studs up on {a}'s knee.",
+            "dive" => $"Nobody touched {a}. He dived.",
+            "shoulder" => $"Shoulder to shoulder. {d} was stronger.",
+            "clipped-heels" => $"{d} clipped {a}'s heels.",
+            "push" => $"{d} put both hands in {a}'s back.",
+            "pull-back" => $"{d} pulled {a} back by the shirt.",
+            "hand-off" => $"{a} put a hand in {d}'s face.",
+            "running-dive" => $"{d} never touched {a}. He dived.",
+            "fair-header" => $"{a} and {d} both went for the ball. They bumped.",
+            "climbing" => $"{d} climbed all over {a}.",
+            "loose-elbow" => $"{d} jumped with an arm out, into {a}'s face.",
+            "swung-elbow" => $"{d} swung an elbow at {a}.",
+            "backs-in" => $"{a} never jumped. He backed into {d} and tipped him over.",
+            "off-the-chest" => $"It hit {d} on the chest, never the arm.",
+            "arm-tucked" => $"It hit {d}'s arm, which was tucked in against him.",
+            "arm-out" => $"It hit {d}'s arm, which was stuck out.",
+            "hand-to-ball" => $"{d} put his hand to the ball.",
+            "attacker-handles" => $"It came back off {d}, and {a} controlled it with his arm.",
+            "fair-tussle" => $"{a} and {d}, six of one.",
+            "hand-on-shirt" => $"{d} had a hand on {a}'s shirt, but {a} jumped freely.",
+            "held-shirt" => $"{d} held {a} down by the shirt.",
+            "blatant-hold" => $"{d} all but undressed {a}.",
+            "attacker-pulls" => $"{a} was the one doing the pulling.",
+            _ => i.Truth.Id,
+        };
+    }
+
+    /// <summary>The call it deserved.</summary>
+    public static string Due(Incident i)
+    {
+        var due = Call(new(i.Truth.Restart, i.Truth.Card), i);
+        return i.Situation.AdvantageOn && i.Truth.Restart == Rules.Restart.FoulByDefender && i.Truth.AfterAdvantage != Card.Red
+            ? $"{due}, or advantage{(i.Truth.AfterAdvantage == Card.None ? "" : " and a yellow after")}" : due;
+    }
+
+    /// <summary>The reasons, from the Laws of the Game 2026/27.</summary>
+    public static IEnumerable<string> Why(Incident i) => i.Grounds.Select(ground => ground switch
+    {
+        Ground.NoOffence => i.Truth.Id switch
+        {
+            "arm-tucked" => "The arm didn't make his body bigger: no offence (p. 116)",
+            "off-the-chest" => "Only the arm below the armpit counts as handball (p. 116)",
+            "hand-on-shirt" => "It is only holding if it stops him moving (glossary)",
+            "shoulder" => "A fair charge: shoulder to shoulder, going for the ball (p. 119)",
+            _ => "Contact, or falling over, is not an offence (p. 115)",
+        },
+        Ground.Careless => "Careless: a foul, no card (p. 115)",
+        Ground.Reckless => "Reckless, no thought for his safety: yellow (p. 115)",
+        Ground.ExcessiveForce => "Excessive force: red (p. 115)",
+        Ground.Push => "Pushing: a foul (p. 115)",
+        Ground.Hold => "Holding that stops him moving: a foul (p. 116)",
+        Ground.HoldAtSetPiece => "Holding at a set piece, with the ball in play: a foul and a yellow (p. 230)",
+        Ground.Strike => "A hand in the face: a foul (p. 115)",
+        Ground.HandBigger => "The arm made his body bigger: handball (p. 116)",
+        Ground.HandDeliberate => "Hand to ball, on purpose: handball (p. 116)",
+        Ground.Simulation => "Simulation: yellow (p. 122)",
+        Ground.StopsPromisingAttack => "It stopped a promising attack: yellow (p. 122)",
+        Ground.PromisingAttackButPenalty => "It stopped a promising attack, but the penalty makes up for that: no extra card (p. 122)",
+        Ground.DeniesObviousChance => "It denied an obvious chance: red (p. 123)",
+        _ => "It denied an obvious chance, but it's a penalty and he meant to play fair: yellow, not red (p. 124)",
+    });
+
+    /// <summary>Where it was and what was on. Everybody in the ground can see this.</summary>
+    public static string Place(Incident i)
+    {
+        var s = i.Situation;
+        if (s.SetPiece) return s.InBox ? "In the box. A foul on the attacker is a penalty" : "In the wall, outside the box";
+        var where = s.InBox ? "In the box" : s.Where.Y > 70 ? "Deep in his own half" : s.Where.Length > 45 ? "In midfield" : $"{s.Where.Length:0} m from goal";
+        var cover = s.Covering switch { 0 => "nobody covering", 1 => "1 defender covering", var n => $"{n} defenders covering" };
+        var worth = s.Attack switch { Attack.ObviousChance => "AN OBVIOUS CHANCE", Attack.Promising => "A PROMISING ATTACK", _ when s.Kind == IncidentKind.Aerial => "nobody had the ball", _ => "no real attack yet" };
+        return $"{where}, {cover}: {worth}";
+    }
+
+    /// <summary>The Laws as far as Brenda needs them.</summary>
+    public static IEnumerable<(string Name, string Text)> LawBook(GameData data)
+    {
+        var attack = data.Incidents.Attack;
+        yield return ("CARELESS", "Late, or clumsy. A foul, no card.");
+        yield return ("RECKLESS", "Didn't care if he hurt him. YELLOW. Getting the ball first is no excuse for what comes after.");
+        yield return ("EXCESSIVE", "Could have broken something: studs on a knee, a swung elbow. RED.");
+        yield return ("RUNNING", "Shoulder to shoulder is fair. Hands in the back, a held shirt or clipped heels are not. A hand in the face is reckless.");
+        yield return ("IN THE AIR", "Bumping is fair if both go for the ball. Climbing on him isn't, and nor is backing in under him.");
+        yield return ("HANDBALL", "Arm out, or hand to ball: a foul. Arm tucked in, or off the chest: play on.");
+        yield return ("HOLDING", "Only if it stops him moving. At a corner or free kick it's a YELLOW too.");
+        yield return ("DIVING", "YELLOW. Falling over your own feet isn't diving.");
+        yield return ("A PROMISING ATTACK", $"Within {attack.PromisingWithin:0} m, {attack.PromisingCover} or fewer covering. Any foul that stops one: YELLOW. Not for a penalty, if he went for the ball or didn't mean the handball.");
+        yield return ("AN OBVIOUS CHANCE", $"Within {attack.ObviousWithin:0} m, in the middle, nobody covering. Any foul that stops one: RED. For a penalty, if he went for the ball or didn't mean the handball: YELLOW.");
+        yield return ("ADVANTAGE", "Only if a team-mate is clear. Then the attack wasn't stopped: no yellow for that, and a yellow in place of a red. Never for a dangerous foul.");
+    }
 
     public static string Call(Decision d, Incident i)
     {
@@ -24,10 +111,14 @@ internal static class Words
             Rules.Restart.PlayOn => "Play on",
             Rules.Restart.Advantage => "Advantage",
             Rules.Restart.FoulByDefender => (i.Situation.InBox ? "Penalty, foul by " : "Free kick, foul by ") + i.Defender.Name,
-            _ => $"Free kick, {(i.Situation.Kind == IncidentKind.Challenge ? "dive" : "foul")} by {i.Attacker.Name}",
+            _ => $"Free kick against {i.Attacker.Name}",
         };
         return d.Card == Card.None ? restart : $"{restart}, {d.Card.ToString().ToLowerInvariant()} card";
     }
+
+    /// <summary>What the linesman says. From far away he won't go as far as a card.</summary>
+    public static string Advice(Advice says, Incident i) =>
+        Call(new(says.Restart, says.Card ?? Card.None), i) + (says.Card is null && says.Restart != Rules.Restart.PlayOn ? ". Couldn't tell you how bad" : "");
 
     /// <summary>What a tool gives, in two or three words, and then the catch.</summary>
     public static (string Gain, string Catch) Tool(Tool tool)
@@ -38,7 +129,7 @@ internal static class Words
             "stern-lecture" => ("HE BEHAVES", $"No more fouls from him. {Amount()} Heat"),
             "captains-word" => ($"{Amount()} HEAT", "The next call against his team costs more"),
             "quick-restart" => ($"{Amount()} HEAT", "He bears a grudge. No linesman"),
-            "whistle-blast" => ($"{Amount()} AUTHORITY", "No catch"),
+            "whistle-blast" => ($"{Amount()} AUTHORITY", $"It goes right through people: {Amount(1)} Heat"),
             "make-an-example" => ($"{Amount()} HEAT", $"Red card only. If you're wrong, +{-tool.Effects[0].Normal}"),
             "take-the-register" => ($"{Amount()} TOOLS", "Next time. Needs a card"),
             "i-saw-that" => ($"{Amount()} NERVE", "When you next book him"),

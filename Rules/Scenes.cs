@@ -19,6 +19,8 @@ public sealed record OpenPlaySettings
     /// 90 would leave it to luck.
     /// </summary>
     public required double AngleSpread { get; init; }
+    /// <summary>How far away the ball is struck from, when it may hit an arm.</summary>
+    public required double HandballGap { get; init; }
     /// <summary>Everybody else who is near enough to draw, the covering defenders included.</summary>
     public required int Bystanders { get; init; }
     public required double BystandersFrom { get; init; }
@@ -158,15 +160,17 @@ public sealed record SceneTable
         var linesmanX = where.Y <= 52.5 ? LinesmanAt : -LinesmanAt;
         var wide = Math.Sign(-linesmanX);
 
-        // Two players running for goal are side by side. Anybody else can face any way at all.
+        // Two players running for goal are side by side, and a shot is hit at goal. Anybody else can face any way at all.
+        var gap = incident.Situation.Kind == IncidentKind.Handball ? OpenPlay.HandballGap : PairGap;
         var goalwards = Math.Atan2(-where.Y, -where.X);
         var line = incident.Situation.Kind == IncidentKind.Chase
             ? goalwards + (rng.Next(2) == 0 ? 1 : -1) * rng.Between(95, 135) * Math.PI / 180 // The defender is a stride behind.
+            : incident.Situation.Kind == IncidentKind.Handball ? goalwards + rng.Between(-40, 40) * Math.PI / 180
             : rng.Between(0, 2 * Math.PI);
         var bodies = new List<Body>
         {
-            new(incident.Attacker, where - Spot.FromAngle(line) * (PairGap / 2)),
-            new(incident.Defender, where + Spot.FromAngle(line) * (PairGap / 2)),
+            new(incident.Attacker, where - Spot.FromAngle(line) * (gap / 2)),
+            new(incident.Defender, where + Spot.FromAngle(line) * (gap / 2)),
         };
 
         // The referee sees two players best from side on, and is up to AngleSpread off that.
@@ -188,16 +192,20 @@ public sealed record SceneTable
             var covers = i < incident.Situation.Covering;
             if (others.Next(covers || i % 2 == 0 ? defenders : attackers) is not { } player) continue;
             var spot = where;
-            for (var tries = 0; tries < 12; tries++)
+            var fits = false;
+            for (var tries = 0; tries < 40 && !fits; tries++)
             {
                 var away = rng.Between(OpenPlay.BystandersFrom, OpenPlay.BystandersTo);
                 var turn = rng.Between(-70, 70) * Math.PI / 180;
                 var forward = covers || (player.Side == attackers && rng.Next(3) == 0) ? Math.Min(away, where.Length - 2) : -away;
                 spot = where + ahead * (forward * Math.Cos(turn)) + across * (away * Math.Sin(turn));
                 spot = new(Math.Clamp(spot.X, -33, 33), Math.Clamp(spot.Y, 1.5, 103));
-                if (bodies.All(b => b.Spot.DistanceTo(spot) > 1.4) && start.DistanceTo(spot) > 2) break;
+                // Near the edge of the pitch he may have ended up on the wrong side of the ball, and the Laws count him.
+                var past = (spot - where).X * ahead.X + (spot - where).Y * ahead.Y;
+                fits = bodies.All(b => b.Spot.DistanceTo(spot) > 1.4) && start.DistanceTo(spot) > 2 && (player.Side == attackers || (covers ? past > 1 : past < 0));
             }
-            bodies.Add(new(player, spot));
+            if (fits) bodies.Add(new(player, spot));
+            else if (covers) bodies.Add(new(player, where + ahead * Math.Min(1.5 + i, where.Length - 1)));
         }
 
         // In his own half he keeps level with the second-last defender. Otherwise he waits, further up.
