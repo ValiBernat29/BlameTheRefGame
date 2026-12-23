@@ -143,6 +143,24 @@ public class FreeKickTests
         Assert.True(zones.Count > 1);
     }
 
+    /// <summary>However many have been sent off, somebody stands in the wall.</summary>
+    [Fact]
+    public void There_is_always_a_wall()
+    {
+        for (var sentOff = 0; sentOff <= 8; sentOff++)
+            for (ulong seed = 0; seed < 200; seed++)
+            {
+                // The troublemakers go last, or there would be nobody left to cause an incident.
+                var players = Data.Teams.AtKickOff().GroupBy(p => p.Player.Side)
+                    .SelectMany(side => side.OrderBy(p => p.Trouble).Select((p, i) => p with { SentOff = i > 0 && i <= sentOff })).ToList();
+                var rng = new Rng(seed);
+                var incident = Data.Incidents.Create(rng, new(Moment.FreeKick, 40, players, Side.Home), 2);
+                var scene = Data.Scenes.Create(rng, Moment.FreeKick, incident, players, Data.Teams, 0);
+                Assert.True(scene.FreeKick!.Wall.Count > 0, $"{sentOff} sent off, seed {seed}: nobody in the wall.");
+                Assert.Equal(scene.Bodies.Count, scene.Bodies.Select(b => b.Player).Distinct().Count());
+            }
+    }
+
     [Fact]
     public void Nobody_slides_into_a_wall()
     {

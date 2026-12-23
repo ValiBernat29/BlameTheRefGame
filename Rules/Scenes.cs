@@ -232,6 +232,7 @@ public sealed record SceneTable
         var trouble = rng.Pick(Enumerable.Range(0, zones.Count), p => WeightOf(zones[p], signs[p] is not null, null, incident.Situation.Kind));
 
         var others = new Others(rng, incident, players);
+        var firstInWall = others.Next(defenders); // Before anybody else, because a team with men sent off can run out.
         var bodies = new List<Body>();
         var pairs = new List<Pair>();
         for (var i = 0; i < zones.Count; i++)
@@ -256,7 +257,7 @@ public sealed record SceneTable
         var wall = new List<int>();
         for (var i = 0; i < FreeKick.WallMen; i++)
         {
-            if (others.Next(defenders) is not { } player) continue;
+            if ((i == 0 ? firstInWall : others.Next(defenders)) is not { } player) continue;
             wall.Add(bodies.Count);
             bodies.Add(new(player, new(0, 0)));
         }
