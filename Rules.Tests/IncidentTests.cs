@@ -41,7 +41,7 @@ public class IncidentTests
     [Fact]
     public void Heat_makes_incidents_nastier()
     {
-        double Cards(int heat) => Percent(Roll(Moment.OpenPlay, heat), i => i.Truth is { Type: IncidentType.Tackle, Card: not Card.None });
+        double Cards(int heat) => Percent(Roll(Moment.OpenPlay, heat), i => i.Truth is { Kind: IncidentKind.Challenge, Facts.Force: Force.Reckless or Force.Excessive });
         Assert.True(Cards(100) > Cards(50) + 3);
         Assert.True(Cards(50) > Cards(0) + 3);
     }
@@ -58,16 +58,19 @@ public class IncidentTests
     [InlineData(Moment.Corner)]
     public void Every_truth_has_a_call_that_scores_full_marks(Moment moment)
     {
-        foreach (var incident in Roll(moment, 50).DistinctBy(i => (i.Situation, i.Truth)))
+        foreach (var incident in Roll(moment, 50).DistinctBy(i => (i.Situation with { Where = default, Covering = 0 }, i.Truth)))
             Assert.Contains(Data.Calls.DecisionsFor(incident.Situation), d => Scoring.Score(incident, d) == 1);
     }
 
     [Theory]
-    [InlineData("\"calmPercent\": 30", "\"calmPercent\": 31")]
-    [InlineData("\"calmPercent\": 30, ", "")]
+    [InlineData("\"calmPercent\": 34", "\"calmPercent\": 35")]
+    [InlineData("\"calmPercent\": 34, ", "")]
     [InlineData("\"id\": \"dive\"", "\"id\": \"clean-tackle\"")]
     [InlineData("\"moment\": \"Corner\"", "\"moment\": \"OpenPlay\"")]
-    [InlineData("\"inBoxPercent\": 15", "\"inBoxPercent\": 115")]
+    [InlineData("\"advantagePercent\": 25", "\"advantagePercent\": 125")]
+    [InlineData("\"weight\": 14", "\"weight\": 0")]
+    [InlineData("\"x\": 32, \"y\": 75", "\"x\": 36, \"y\": 75")]
+    [InlineData("\"offence\": \"Push\"", "\"offence\": \"Shove\"")]
     public void Mistakes_in_the_data_are_caught_when_it_loads(string right, string wrong)
     {
         var json = GameData.ReadFile("incidents.json");

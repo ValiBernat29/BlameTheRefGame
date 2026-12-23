@@ -6,7 +6,7 @@ namespace BlameTheRef.Sim;
 public abstract class Bot(string name)
 {
     // Guesses about real players, to be replaced once people have played.
-    private const double RightWhenSharp = 0.90, RightWhenSeen = 0.72, RightAfterLookingAgain = 0.85;
+    private const double RightWhenSharp = 0.80, RightWhenSeen = 0.62, LookingAgainAdds = 0.12;
 
     public string Name => name;
 
@@ -71,16 +71,17 @@ public abstract class Bot(string name)
 
     private static (Decision Belief, bool Sure) Read(Match match, Incident incident, GameData data, Rng rng)
     {
-        if (match.SightLevel == SightLevel.Unseen && match.WhyNotAskLinesman() is null) return (match.AskLinesman(), false);
+        if (match.SightLevel == SightLevel.Unseen && match.WhyNotAskLinesman() is null && match.AskLinesman() is var says) return (new(says.Restart, says.Card ?? Card.None), false);
         var options = data.Incidents.TruthsFor(incident.Situation.Kind).Count();
+        var again = match.LookedAgain ? LookingAgainAdds : 0;
         var isRight = rng.NextDouble() < match.SightLevel switch
         {
-            SightLevel.Sharp => RightWhenSharp,
-            SightLevel.Seen => match.LookedAgain ? RightAfterLookingAgain : RightWhenSeen,
+            SightLevel.Sharp => RightWhenSharp + again,
+            SightLevel.Seen => RightWhenSeen + again,
             _ => 1.0 / options,
         };
         var truth = isRight ? incident.Truth
-            : rng.Pick(data.Incidents.TruthsFor(incident.Situation.Kind), t => t.Id == incident.Truth.Id ? 0 : 1).Truth;
+            : rng.Pick(data.Incidents.TruthsFor(incident.Situation.Kind), t => t.Id == incident.Truth.Id ? 0 : 1).In(incident.Situation);
         return (new(truth.Restart, truth.Card), match.SightLevel == SightLevel.Sharp);
     }
 

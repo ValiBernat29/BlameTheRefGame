@@ -1,6 +1,7 @@
 {
   "pairGap": 1.0,
-  "openPlay": { "nearest": 8, "spread": 9, "perMissingLeg": 0.8, "angleSpread": 55, "bystanders": 5, "bystandersFrom": 2.0, "bystandersTo": 8.0 },
+  "openPlay": { "nearest": 8, "spread": 11, "perMissingLeg": 0.8, "angleSpread": 55, "bystanders": 8, "bystandersFrom": 3.0, "bystandersTo": 14.0 },
+  "linesmanAt": 35,
   "corner": {
     "tells": 2,
     "tellWeight": 3,
@@ -30,8 +31,8 @@
   "freeKick": {
     "tells": 2,
     "wallWeight": 3,
-    "ballFrom": { "x": 3, "y": 26.5 },
-    "ballTo": { "x": 9, "y": 29 },
+    "ballFrom": { "x": 3, "y": 27 },
+    "ballTo": { "x": 22, "y": 40 },
     "wallAt": 9.15,
     "wallCreepsTo": 7.2,
     "wallMen": 2,

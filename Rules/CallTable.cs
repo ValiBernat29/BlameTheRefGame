@@ -82,5 +82,7 @@ public sealed record CallTable
     private SidedEffect? RowFor(Situation situation, Restart restart) =>
         situation.InBox && restart == Restart.FoulByDefender
             ? Penalty
-            : Rows.FirstOrDefault(r => r.Incident == situation.Kind && r.Restart == restart);
+            // The crowd doesn't care what kind of challenge it was. Only a tussle at a set piece is its own thing.
+            : Rows.FirstOrDefault(r => r.Restart == restart
+                && r.Incident == (situation.Kind == IncidentKind.ShirtPull ? IncidentKind.ShirtPull : IncidentKind.Challenge));
 }

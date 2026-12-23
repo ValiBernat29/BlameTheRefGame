@@ -6,18 +6,14 @@ public static class Scoring
     public static double Score(Incident incident, Decision decision)
     {
         var truth = incident.Truth;
-        var rightRestart = decision.Restart == truth.Restart
-            // A foul can be answered by letting play run, but only if there was an advantage to gain.
-            || (decision.Restart == Restart.Advantage
-                && truth.Restart == Restart.FoulByDefender
-                && incident.Situation.AdvantageOn);
-        if (!rightRestart) return 0;
+        if (decision.Restart == truth.Restart) return CardScore(decision.Card, truth.Card);
 
-        return Math.Abs((int)decision.Card - (int)truth.Card) switch
-        {
-            0 => 1,
-            1 => 0.5,
-            _ => 0,
-        };
+        // A foul can be answered by letting play run, but only if there was an advantage to gain.
+        if (decision.Restart != Restart.Advantage || truth.Restart != Restart.FoulByDefender || !incident.Situation.AdvantageOn) return 0;
+        var due = truth.AfterAdvantage ?? truth.Card;
+        // Law 12.4 (p. 120): never for serious foul play. Sending him off anyway is half of the right answer.
+        return due == Card.Red ? decision.Card == Card.Red ? 0.5 : 0 : CardScore(decision.Card, due);
     }
+
+    private static double CardScore(Card shown, Card due) => Math.Abs((int)shown - (int)due) switch { 0 => 1, 1 => 0.5, _ => 0 };
 }

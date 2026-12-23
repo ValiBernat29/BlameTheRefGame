@@ -1,19 +1,51 @@
 {
+  "attack": { "promisingWithin": 45, "promisingCover": 2, "obviousWithin": 32, "obviousCover": 0, "obviousWidth": 18 },
   "moments": [
-    { "moment": "OpenPlay", "shirtPullPercent": 0,  "inBoxPercent": 15,  "advantagePercent": 25, "homeAttacksPercent": 50 },
-    { "moment": "Corner",   "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 },
-    { "moment": "FreeKick", "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 }
+    { "moment": "OpenPlay", "advantagePercent": 25, "homeAttacksPercent": 50, "places": [
+      { "name": "Midfield",      "weight": 18, "from": { "x": 0, "y": 38 },  "to": { "x": 22, "y": 66 }, "coverFrom": 3, "coverTo": 5, "kinds": { "Challenge": 40, "Aerial": 45, "Chase": 15 } },
+      { "name": "Touchline",     "weight": 18, "from": { "x": 25, "y": 18 }, "to": { "x": 32, "y": 75 }, "coverFrom": 2, "coverTo": 4, "kinds": { "Challenge": 45, "Chase": 45, "Handball": 10 } },
+      { "name": "Deep",          "weight": 10, "from": { "x": 0, "y": 70 },  "to": { "x": 28, "y": 96 }, "coverFrom": 4, "coverTo": 5, "kinds": { "Challenge": 50, "Aerial": 20, "Chase": 30 } },
+      { "name": "Edge of the box", "weight": 18, "from": { "x": 0, "y": 18 }, "to": { "x": 18, "y": 34 }, "coverFrom": 1, "coverTo": 4, "kinds": { "Challenge": 50, "Handball": 30, "Aerial": 20 } },
+      { "name": "Break",         "weight": 14, "from": { "x": 0, "y": 26 },  "to": { "x": 22, "y": 48 }, "coverFrom": 1, "coverTo": 2, "kinds": { "Chase": 65, "Challenge": 35 } },
+      { "name": "Through on goal", "weight": 12, "from": { "x": 0, "y": 10 }, "to": { "x": 13, "y": 27 }, "coverFrom": 0, "coverTo": 0, "kinds": { "Chase": 60, "Challenge": 40 } },
+      { "name": "Box",           "weight": 10, "from": { "x": 0, "y": 6 },   "to": { "x": 15, "y": 15 }, "coverFrom": 1, "coverTo": 3, "kinds": { "Challenge": 40, "Handball": 40, "Aerial": 20 } } ] },
+    { "moment": "Corner", "advantagePercent": 0, "homeAttacksPercent": 50, "places": [
+      { "name": "Corner", "weight": 1, "from": { "x": 0, "y": 6 }, "to": { "x": 0, "y": 6 }, "coverFrom": 0, "coverTo": 0, "kinds": { "ShirtPull": 60, "Aerial": 25, "Handball": 15 } } ] },
+    { "moment": "FreeKick", "advantagePercent": 0, "homeAttacksPercent": 50, "places": [
+      { "name": "Free kick", "weight": 1, "from": { "x": 0, "y": 6 }, "to": { "x": 0, "y": 6 }, "coverFrom": 0, "coverTo": 0, "kinds": { "ShirtPull": 60, "Aerial": 20, "Handball": 20 } } ] }
   ],
   "truths": [
-    { "id": "clean-tackle",    "type": "Tackle",    "restart": "PlayOn",         "card": "None",   "calmPercent": 30, "boilingPercent": 20 },
-    { "id": "careless-tackle", "type": "Tackle",    "restart": "FoulByDefender", "card": "None",   "calmPercent": 32, "boilingPercent": 28 },
-    { "id": "reckless-tackle", "type": "Tackle",    "restart": "FoulByDefender", "card": "Yellow", "calmPercent": 17, "boilingPercent": 24 },
-    { "id": "violent-tackle",  "type": "Tackle",    "restart": "FoulByDefender", "card": "Red",    "calmPercent": 5,  "boilingPercent": 12 },
-    { "id": "dive",            "type": "Dive",      "restart": "FoulByAttacker", "card": "Yellow", "calmPercent": 16, "boilingPercent": 16 },
+    { "id": "clean-tackle",    "kind": "Challenge", "facts": { "offence": "None" },                                "calmPercent": 26, "boilingPercent": 16 },
+    { "id": "stumble",         "kind": "Challenge", "facts": { "offence": "None" },                                "calmPercent": 10, "boilingPercent": 8 },
+    { "id": "careless-tackle", "kind": "Challenge", "facts": { "offence": "Challenge", "force": "Careless" },      "calmPercent": 27, "boilingPercent": 24 },
+    { "id": "ball-then-man",   "kind": "Challenge", "facts": { "offence": "Challenge", "force": "Reckless" },      "calmPercent": 11, "boilingPercent": 15 },
+    { "id": "reckless-tackle", "kind": "Challenge", "facts": { "offence": "Challenge", "force": "Reckless" },      "calmPercent": 10, "boilingPercent": 15 },
+    { "id": "violent-tackle",  "kind": "Challenge", "facts": { "offence": "Challenge", "force": "Excessive" },     "calmPercent": 4,  "boilingPercent": 10 },
+    { "id": "dive",            "kind": "Challenge", "facts": { "offence": "Simulation", "byAttacker": true },      "calmPercent": 12, "boilingPercent": 12 },
 
-    { "id": "fair-tussle",     "type": "ShirtPull", "restart": "PlayOn",         "card": "None",   "calmPercent": 42, "boilingPercent": 32 },
-    { "id": "held-shirt",      "type": "ShirtPull", "restart": "FoulByDefender", "card": "None",   "calmPercent": 33, "boilingPercent": 33 },
-    { "id": "blatant-hold",    "type": "ShirtPull", "restart": "FoulByDefender", "card": "Yellow", "calmPercent": 13, "boilingPercent": 23 },
-    { "id": "attacker-pulls",  "type": "ShirtPull", "restart": "FoulByAttacker", "card": "None",   "calmPercent": 12, "boilingPercent": 12 }
+    { "id": "shoulder",        "kind": "Chase", "facts": { "offence": "None" },                                    "calmPercent": 34, "boilingPercent": 24 },
+    { "id": "clipped-heels",   "kind": "Chase", "facts": { "offence": "Challenge", "force": "Careless" },          "calmPercent": 20, "boilingPercent": 20 },
+    { "id": "push",            "kind": "Chase", "facts": { "offence": "Push", "force": "Careless" },               "calmPercent": 14, "boilingPercent": 16 },
+    { "id": "pull-back",       "kind": "Chase", "facts": { "offence": "Hold" },                                    "calmPercent": 12, "boilingPercent": 14 },
+    { "id": "hand-off",        "kind": "Chase", "facts": { "offence": "Strike", "force": "Reckless", "byAttacker": true }, "calmPercent": 9, "boilingPercent": 14 },
+    { "id": "running-dive",    "kind": "Chase", "facts": { "offence": "Simulation", "byAttacker": true },          "calmPercent": 11, "boilingPercent": 12 },
+
+    { "id": "fair-header",     "kind": "Aerial", "facts": { "offence": "None" },                                   "calmPercent": 40, "boilingPercent": 28 },
+    { "id": "climbing",        "kind": "Aerial", "facts": { "offence": "Challenge", "force": "Careless" },         "calmPercent": 21, "boilingPercent": 20 },
+    { "id": "loose-elbow",     "kind": "Aerial", "facts": { "offence": "Challenge", "force": "Reckless" },         "calmPercent": 14, "boilingPercent": 20 },
+    { "id": "swung-elbow",     "kind": "Aerial", "facts": { "offence": "Challenge", "force": "Excessive" },        "calmPercent": 5,  "boilingPercent": 12 },
+    { "id": "backs-in",        "kind": "Aerial", "facts": { "offence": "Challenge", "force": "Careless", "byAttacker": true }, "calmPercent": 20, "boilingPercent": 20 },
+
+    { "id": "off-the-chest",   "kind": "Handball", "facts": { "offence": "None" },                                 "calmPercent": 20, "boilingPercent": 20 },
+    { "id": "arm-tucked",      "kind": "Handball", "facts": { "offence": "None" },                                 "calmPercent": 24, "boilingPercent": 24 },
+    { "id": "arm-out",         "kind": "Handball", "facts": { "offence": "Handball" },                             "calmPercent": 28, "boilingPercent": 28 },
+    { "id": "hand-to-ball",    "kind": "Handball", "facts": { "offence": "Handball", "deliberate": true },         "calmPercent": 14, "boilingPercent": 14 },
+    { "id": "attacker-handles","kind": "Handball", "facts": { "offence": "Handball", "byAttacker": true },         "calmPercent": 14, "boilingPercent": 14 },
+
+    { "id": "fair-tussle",     "kind": "ShirtPull", "facts": { "offence": "None" },                                "calmPercent": 28, "boilingPercent": 20 },
+    { "id": "hand-on-shirt",   "kind": "ShirtPull", "facts": { "offence": "None" },                                "calmPercent": 18, "boilingPercent": 14 },
+    { "id": "held-shirt",      "kind": "ShirtPull", "facts": { "offence": "Hold" },                                "calmPercent": 24, "boilingPercent": 26 },
+    { "id": "blatant-hold",    "kind": "ShirtPull", "facts": { "offence": "Hold" },                                "calmPercent": 10, "boilingPercent": 18 },
+    { "id": "attacker-pulls",  "kind": "ShirtPull", "facts": { "offence": "Hold", "byAttacker": true },            "calmPercent": 20, "boilingPercent": 22 }
   ]
 }

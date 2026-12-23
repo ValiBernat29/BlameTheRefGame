@@ -16,7 +16,7 @@ public class NoLeakTests
             from side in Enum.GetValues<Side>()
             from inBox in new[] { false, true }
             from advantage in new[] { false, true }
-            select new Situation(kind, side, inBox, advantage);
+            select new Situation(kind, side, inBox, advantage) { Where = new(6, 40), Attack = inBox ? Attack.Promising : Attack.None };
         // Every tool that doesn't play the replay, one at a time, and no tool at all.
         var deliveries = Data.Tools.Tools.Where(t => !t.PlaysReplay).Select(t => TestMatch.Play(t.Id)).Append(Delivery.Plain).ToList();
 
@@ -29,7 +29,7 @@ public class NoLeakTests
                         var (attacker, defender) = situation.AttackingSide == Side.Home
                             ? (TestMatch.Sugden, TestMatch.Kettle) : (TestMatch.Kettle, TestMatch.Sugden);
                         var incidents = Data.Incidents.TruthsFor(situation.Kind)
-                            .Select(t => new Incident(situation, t.Truth, attacker, defender)).ToList();
+                            .Select(t => new Incident(situation, t.In(situation), attacker, defender)).ToList();
                         var matches = incidents.Select(i => new Match(
                             TestMatch.With(authority, heat), 1, delivery.Tools, _ => i)).ToList();
                         if (matches[0].WhyNot(decision, delivery) is not null) continue;
@@ -66,8 +66,8 @@ public class NoLeakTests
         {
             var incident = Data.Incidents.Create(rng, request, Data.Match.WindUpFactor);
             if (!swapTruths) return incident;
-            var truths = Data.Incidents.TruthsFor(incident.Situation.Kind).Select(t => t.Truth).ToList();
-            return incident with { Truth = truths[(truths.IndexOf(incident.Truth) + 1) % truths.Count] };
+            var truths = Data.Incidents.TruthsFor(incident.Situation.Kind).ToList();
+            return incident with { Truth = truths[(truths.FindIndex(t => t.Id == incident.Truth.Id) + 1) % truths.Count].In(incident.Situation) };
         });
         var told = new List<object>();
         while (!match.IsOver)
@@ -93,11 +93,17 @@ public class NoLeakTests
         var request = new IncidentRequest(Moment.OpenPlay, 40, Data.Teams.AtKickOff().ToList());
         var incidents = Enumerable.Range(0, 200_000).Select(_ => Data.Incidents.Create(rng, request, 2)).ToList();
 
-        foreach (var group in incidents.GroupBy(i => i.Truth.Id))
+        foreach (var kind in incidents.GroupBy(i => i.Situation.Kind))
+        foreach (var group in kind.GroupBy(i => i.Truth.Id))
         {
+            // Compared with everything that looks the same.
+            double Usual(Func<Incident, bool> fact) => 100.0 * kind.Count(fact) / kind.Count();
             double Percent(Func<Incident, bool> fact) => 100.0 * group.Count(fact) / group.Count();
             Assert.Equal(50, Percent(i => i.Situation.AttackingSide == Side.Home), tolerance: 2);
-            Assert.Equal(15, Percent(i => i.Situation.InBox), tolerance: 2);
+            Assert.Equal(Usual(i => i.Situation.InBox), Percent(i => i.Situation.InBox), tolerance: 2.5);
+            foreach (var attack in Enum.GetValues<Attack>())
+                Assert.Equal(Usual(i => i.Situation.Attack == attack), Percent(i => i.Situation.Attack == attack), tolerance: 2.5);
+            Assert.Equal(Usual(i => i.Situation.Where.X > 20), Percent(i => i.Situation.Where.X > 20), tolerance: 2.5);
             Assert.Equal(25, Percent(i => i.Situation.AdvantageOn), tolerance: 2);
             Assert.Equal(100 * 5 / 14.0, Percent(i => i.Defender.Name is "Sugden" or "Kettle"), tolerance: 2);
         }

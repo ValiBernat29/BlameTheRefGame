@@ -1,15 +1,15 @@
 {
   "rows": [
-    { "incident": "Challenge", "restart": "PlayOn",         "home": { "authority": -7, "heat": 5 },     "away": { "authority": 2, "heat": -4 } },
-    { "incident": "Challenge", "restart": "Advantage",      "home": { "authority": -4, "heat": 3 },     "away": { "authority": 2, "heat": -3 } },
-    { "incident": "Challenge", "restart": "FoulByDefender", "home": { "authority": -6, "heat": 7 },     "away": { "authority": 4, "heat": -2 } },
-    { "incident": "Challenge", "restart": "FoulByAttacker", "home": { "authority": -7, "heat": 9 },     "away": { "authority": 4, "heat": -1 } },
-    { "incident": "ShirtPull", "restart": "PlayOn",         "home": { "authority": -7, "heat": 5 },     "away": { "authority": 2, "heat": -4 } },
-    { "incident": "ShirtPull", "restart": "FoulByDefender", "home": { "authority": -6, "heat": 7 },     "away": { "authority": 4, "heat": -2 } },
-    { "incident": "ShirtPull", "restart": "FoulByAttacker", "home": { "authority": -6, "heat": 7 },     "away": { "authority": 4, "heat": -2 } }
+    { "incident": "Challenge", "restart": "PlayOn", "home": { "authority": -6, "heat": 4 }, "away": { "authority": 1, "heat": -3 } },
+    { "incident": "Challenge", "restart": "Advantage", "home": { "authority": -3, "heat": 2 }, "away": { "authority": 1, "heat": -2 } },
+    { "incident": "Challenge", "restart": "FoulByDefender", "home": { "authority": -5, "heat": 6 }, "away": { "authority": 2, "heat": -2 } },
+    { "incident": "Challenge", "restart": "FoulByAttacker", "home": { "authority": -6, "heat": 8 }, "away": { "authority": 2, "heat": -1 } },
+    { "incident": "ShirtPull", "restart": "PlayOn", "home": { "authority": -6, "heat": 4 }, "away": { "authority": 1, "heat": -3 } },
+    { "incident": "ShirtPull", "restart": "FoulByDefender", "home": { "authority": -5, "heat": 6 }, "away": { "authority": 2, "heat": -2 } },
+    { "incident": "ShirtPull", "restart": "FoulByAttacker", "home": { "authority": -5, "heat": 6 }, "away": { "authority": 2, "heat": -2 } }
   ],
-  "penalty": { "home": { "authority": -9, "heat": 13 },    "away": { "authority": 5, "heat": -3 } },
-  "yellow":  { "home": { "authority": 1, "heat": 5 },      "away": { "authority": 2, "heat": 3 } },
-  "red":     { "home": { "authority": -6, "heat": 16 },    "away": { "authority": 3, "heat": 11 } },
+  "penalty": { "home": { "authority": -8, "heat": 12 }, "away": { "authority": 3, "heat": -2 } },
+  "yellow": { "home": { "authority": 0, "heat": 5 }, "away": { "authority": 1, "heat": 4 } },
+  "red": { "home": { "authority": -5, "heat": 15 }, "away": { "authority": 2, "heat": 11 } },
   "angryCrowd": { "fromHeat": 50, "home": { "authority": -1, "heat": 2 }, "away": { "authority": 0, "heat": 0 } }
 }

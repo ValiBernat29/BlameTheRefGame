@@ -15,7 +15,7 @@ public class PositioningTests
 
     private static readonly Incident ShirtPull = new(
         new(IncidentKind.ShirtPull, Side.Home, InBox: true),
-        new("held-shirt", IncidentType.ShirtPull, Restart.FoulByDefender, Card.None), Sugden, Kettle);
+        new("held-shirt", IncidentKind.ShirtPull, Restart.FoulByDefender, Card.Yellow), Sugden, Kettle);
 
     [Fact]
     public void Corners_let_you_choose_a_spot_before_anything_happens()
@@ -120,7 +120,7 @@ public class PositioningTests
         for (ulong seed = 0; seed < 300; seed++)
         {
             string Setup(Truth truth) => string.Join(",", AtCorner(seed, ShirtPull with { Truth = truth }).Scene.Bodies);
-            Assert.Single(Data.Incidents.TruthsFor(IncidentKind.ShirtPull).Select(t => Setup(t.Truth)).Distinct());
+            Assert.Single(Data.Incidents.TruthsFor(IncidentKind.ShirtPull).Select(t => Setup(t.In(ShirtPull.Situation))).Distinct());
         }
     }
 
@@ -132,7 +132,7 @@ public class PositioningTests
             var rng = new Rng(1);
             var players = Data.Teams.AtKickOff().ToList();
             return Enumerable.Range(0, 3000).Average(_ =>
-                Data.Scenes.Create(rng, Moment.OpenPlay, HomeTackle(Card.None), players, Data.Teams, spent).RefereeStart.Length);
+                Data.Scenes.Create(rng, Moment.OpenPlay, HomeTackle(Card.None), players, Data.Teams, spent).RefereeStart.DistanceTo(Midfield));
         }
         Assert.Equal(8, Average(10) - Average(0), tolerance: 0.5);
     }
@@ -153,20 +153,13 @@ public class PositioningTests
     }
 
     [Fact]
-    public void The_linesman_is_right_three_times_in_four_and_adds_3_Heat()
+    public void Asking_the_linesman_adds_3_Heat()
     {
-        int right = 0, matches = 4000;
-        for (ulong seed = 0; seed < (ulong)matches; seed++)
-        {
-            var match = new Match(With(), seed, null, _ => HomeTackle(Card.Yellow));
-            var opinion = match.AskLinesman();
-            Assert.Equal(opinion, match.AskLinesman()); // He doesn't change his mind.
-            if (opinion == Book) right++;
-            Assert.Equal(40, match.Heat);
-            Assert.Equal(new Effect(-5, 10), match.Decide(Foul).Effect);
-            Assert.Null(match.LinesmanSays);
-        }
-        Assert.Equal(75, 100.0 * right / matches, tolerance: 2.5);
+        var match = new Match(With(), 1, null, _ => HomeTackle(Card.Yellow));
+        match.AskLinesman();
+        Assert.Equal(40, match.Heat); // Not until the call is made.
+        Assert.Equal(new Effect(-5, 10), match.Decide(Foul).Effect);
+        Assert.Null(match.LinesmanSays);
     }
 
     [Fact]

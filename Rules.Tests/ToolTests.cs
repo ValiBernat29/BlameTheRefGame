@@ -39,18 +39,18 @@ public class ToolTests
     }
 
     [Fact]
-    public void Quick_restart_cools_8_Heat_and_leaves_a_grudge()
+    public void Quick_restart_cools_6_Heat_and_leaves_a_grudge()
     {
         var match = Repeating(HomeTackle(Card.Yellow), ["quick-restart"]);
-        Assert.Equal(new Effect(-8, 9), match.Decide(Book, Play("quick-restart")).Effect);
+        Assert.Equal(new Effect(-8, 11), match.Decide(Book, Play("quick-restart")).Effect);
         Assert.Equal(Mood.WoundUp, MoodOf(match, Sugden));
     }
 
     [Fact]
-    public void Quick_restart_and_whistle_blast_turn_a_cost_into_a_gain()
+    public void Quick_restart_makes_up_for_the_noise_of_a_whistle_blast()
     {
         var match = Repeating(AwayTackle(Card.None), ["quick-restart", "whistle-blast"]);
-        Assert.Equal(new Effect(5, -5), match.Decide(Foul, Play("quick-restart", "whistle-blast")).Effect);
+        Assert.Equal(new Effect(4, 1), match.Decide(Foul, Play("quick-restart", "whistle-blast")).Effect);
     }
 
     [Fact]
@@ -64,8 +64,9 @@ public class ToolTests
                 .Where(i => i.Defender == Sugden).ToList();
             return 100.0 * his.Count(i => i.Truth.Restart == Restart.FoulByDefender) / his.Count;
         }
-        Assert.Equal(54, FoulPercent(Mood.Normal), tolerance: 2);
-        Assert.Equal(100 * 108 / 154.0, FoulPercent(Mood.WoundUp), tolerance: 2); // Doubled, then shared out again.
+        // The share of each kind of incident, times how often the defender is at fault in it.
+        Assert.Equal(47.2, FoulPercent(Mood.Normal), tolerance: 2);
+        Assert.Equal(64.0, FoulPercent(Mood.WoundUp), tolerance: 2); // Doubled for each kind, then shared out again.
     }
 
     [Fact]
@@ -78,10 +79,10 @@ public class ToolTests
     }
 
     [Fact]
-    public void Whistle_blast_wins_6_Authority_and_two_win_12()
+    public void Whistle_blast_wins_5_Authority_and_adds_4_Heat_each_time()
     {
-        Assert.Equal(new Effect(-2, 17), Repeating(HomeTackle(Card.Yellow), ["whistle-blast"]).Decide(Book, Play("whistle-blast")).Effect);
-        Assert.Equal(new Effect(-5, 30), Repeating(HomeTackle(Card.Red), ["whistle-blast", "whistle-blast"])
+        Assert.Equal(new Effect(-3, 21), Repeating(HomeTackle(Card.Yellow), ["whistle-blast"]).Decide(Book, Play("whistle-blast")).Effect);
+        Assert.Equal(new Effect(-7, 38), Repeating(HomeTackle(Card.Red), ["whistle-blast", "whistle-blast"])
             .Decide(SendOff, Play("whistle-blast", "whistle-blast")).Effect);
     }
 

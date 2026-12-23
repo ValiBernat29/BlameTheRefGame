@@ -89,15 +89,15 @@ public class StakesTests
     }
 
     [Fact]
-    public void Looking_again_costs_1_Nerve_and_only_helps_when_it_was_seen_from_afar()
+    public void Looking_again_costs_1_Nerve_and_needs_something_to_remember()
     {
         var levels = new HashSet<SightLevel>();
         for (ulong seed = 0; seed < 100; seed++)
         {
             var match = OpenPlay(seed: seed);
             levels.Add(match.SightLevel);
-            Assert.Equal(match.SightLevel == SightLevel.Seen, match.WhyNotLookAgain() is null);
-            if (match.SightLevel != SightLevel.Seen) continue;
+            Assert.Equal(match.SightLevel != SightLevel.Unseen, match.WhyNotLookAgain() is null);
+            if (match.SightLevel == SightLevel.Unseen) continue;
             match.LookAgain();
             Assert.Equal(9, match.Nerve);
             Assert.NotNull(match.WhyNotLookAgain());
@@ -117,8 +117,8 @@ public class StakesTests
     }
 
     [Theory]
-    [InlineData("captains", 0, -20, 0)]
-    [InlineData("tunnel", 12, 0, 0)]
+    [InlineData("captains", 0, -14, 0)]
+    [InlineData("tunnel", 8, 0, 0)]
     [InlineData("tea", 0, 0, 4)]
     public void Half_time_gives_one_thing_back(string talk, int authority, int heat, int nerve)
     {
@@ -136,7 +136,10 @@ public class StakesTests
 
     // ---- Control
 
-    /// <summary>However a match stands, there is a call that wins Authority or cools it, and one that does the opposite.</summary>
+    /// <summary>
+    /// Until the referee leans on one side, there is always a call that wins Authority or cools the match, and one that does
+    /// the opposite. Leaning takes that away, but a call the other way is never made dearer by it, and gives it back.
+    /// </summary>
     [Fact]
     public void Every_incident_can_be_steered_both_ways()
     {
@@ -148,9 +151,13 @@ public class StakesTests
                 if (match.Phase == Phase.HalfTime) match.SpendHalfTime("tea");
                 if (match.Phase == Phase.Positioning) match.StandAt(new(match.Scene.RefereeStart, new(0, 6)));
                 var effects = Data.Calls.DecisionsFor(match.Current!.Situation).Select(d => match.Preview(d, Delivery.Plain).IfRight).ToList();
-                Assert.Contains(effects, e => e.Authority > 0);
+                Assert.False(match.LeanCost(Side.Home) != default && match.LeanCost(Side.Away) != default);
+                if (match.LeanCost(Side.Home) == default && match.LeanCost(Side.Away) == default)
+                {
+                    Assert.Contains(effects, e => e.Authority > 0);
+                    Assert.Contains(effects, e => e.Heat <= 0);
+                }
                 Assert.Contains(effects, e => e.Authority < 0);
-                Assert.Contains(effects, e => e.Heat <= 0);
                 Assert.Contains(effects, e => e.Heat >= 10);
                 match.Decide(new(Restart.PlayOn));
             }
@@ -168,7 +175,7 @@ public class StakesTests
                 string Play(Truth truth, Moment moment)
                 {
                     var match = new Match(Data with { Match = Data.Match with { Moments = Enumerable.Repeat(moment, 8).ToList() } }, seed, null,
-                        _ => new(new(kind, Side.Home, moment == Moment.Corner), truth, Sugden, Kettle));
+                        _ => new(new(kind, Side.Home, moment == Moment.Corner) { Where = Midfield }, truth, Sugden, Kettle));
                     var told = new List<object?> { match.WhyNotWarn(0), match.SecondsToDecide };
                     if (match.Phase == Phase.Positioning)
                     {
@@ -180,7 +187,7 @@ public class StakesTests
                     return string.Join("|", told);
                 }
                 foreach (var moment in new[] { Moment.OpenPlay, Moment.Corner })
-                    Assert.Single(Data.Incidents.TruthsFor(kind).Select(t => Play(t.Truth, moment)).Distinct());
+                    Assert.Single(Data.Incidents.TruthsFor(kind).Select(t => Play(t.In(new(kind, Side.Home, moment == Moment.Corner)), moment)).Distinct());
             }
     }
 }

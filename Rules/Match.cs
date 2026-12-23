@@ -65,10 +65,35 @@ public sealed record WallSettings
     public required double BehavesPercent { get; init; }
 }
 
+/// <summary>The further away it was, the less the linesman's opinion is worth.</summary>
 public sealed record LinesmanSettings
 {
-    public required double RightPercent { get; init; }
+    /// <summary>How often he is right about something within NearMetres.</summary>
+    public required double NearPercent { get; init; }
+    public required double NearMetres { get; init; }
+    public required double PercentLostPerMetre { get; init; }
+    /// <summary>He is never worse than this.</summary>
+    public required double FarPercent { get; init; }
+    /// <summary>Beyond this he can say who fouled whom, but not how bad it was.</summary>
+    public required double CardWithin { get; init; }
     public required int Heat { get; init; }
+
+    public double RightPercentAt(double metres) =>
+        Math.Clamp(NearPercent - PercentLostPerMetre * (metres - NearMetres), FarPercent, NearPercent);
+}
+
+/// <summary>What the linesman thinks he saw.</summary>
+/// <param name="Card">Null if he was too far away to say.</param>
+public readonly record struct Advice(Restart Restart, Card? Card);
+
+/// <summary>Calls in a row against the same side. After a while everybody notices, whoever is right.</summary>
+public sealed record LeanSettings
+{
+    /// <summary>The first call in a row that costs extra.</summary>
+    public required int From { get; init; }
+    /// <summary>The extra cost of that call, and again for each one after it.</summary>
+    public required Effect Each { get; init; }
+    public required int AtMost { get; init; }
 }
 
 /// <summary>One way to spend half-time, and what it gives.</summary>
@@ -94,6 +119,7 @@ public sealed record MatchSettings
     public required BigCallSettings BigCall { get; init; }
     public required LegsSettings Legs { get; init; }
     public required LinesmanSettings Linesman { get; init; }
+    public required LeanSettings Lean { get; init; }
     public required RespectSettings Respect { get; init; }
     /// <summary>From cool to hot. Below the first there is no clock.</summary>
     public required IReadOnlyList<ClockSetting> Clock { get; init; }
@@ -107,6 +133,8 @@ public sealed record MatchSettings
     public required Ratings Ratings { get; init; }
     /// <summary>How many times likelier a wound-up player is to be at fault.</summary>
     public required double WindUpFactor { get; init; }
+    /// <summary>A free kick given further from goal than this is just passed sideways.</summary>
+    public required double FreeKickWithin { get; init; }
     public required IReadOnlyList<Moment> Moments { get; init; }
 }
 
@@ -192,7 +220,28 @@ public sealed class Match
     public SightLevel SightLevel { get; private set; }
 
     /// <summary>What the linesman thinks, once asked. He may be wrong.</summary>
-    public Decision? LinesmanSays { get; private set; }
+    public Advice? LinesmanSays { get; private set; }
+
+    /// <summary>How far the linesman was from it, in metres. Everybody can see that.</summary>
+    public double LinesmanMetres => Scene.PairOf(_incident!.Attacker) is >= 0 and var pair
+        ? MetresToLinesman(Scene.Pairs[pair].Attacker, Scene.Pairs[pair].Defender)
+        : MetresToLinesman(Scene.Bodies.ToList().FindIndex(b => b.Player == _incident.Attacker), Scene.Bodies.ToList().FindIndex(b => b.Player == _incident.Defender));
+
+    private double MetresToLinesman(int first, int second) => Scene.Linesman.DistanceTo((Scene.Spots[first] + Scene.Spots[second]) * 0.5);
+
+    /// <summary>How often he is right from there.</summary>
+    public double LinesmanPercent => _data.Match.Linesman.RightPercentAt(LinesmanMetres);
+
+    /// <summary>The side the last calls all went against, and how many of them there were.</summary>
+    public (Side Side, int Calls)? Leaning { get; private set; }
+
+    /// <summary>What a call against this side costs extra, because of the ones before it.</summary>
+    public Effect LeanCost(Side against)
+    {
+        var lean = _data.Match.Lean;
+        var steps = Leaning is { } l && l.Side == against ? Math.Clamp(l.Calls + 2 - lean.From, 0, lean.AtMost) : 0;
+        return new(lean.Each.Authority * steps, lean.Each.Heat * steps);
+    }
 
     /// <summary>The pair that has been spoken to before this kick, or null.</summary>
     public int? Warned { get; private set; }
@@ -282,11 +331,11 @@ public sealed class Match
     /// <summary>Why the referee can't go over the incident again, or null if they can.</summary>
     public string? WhyNotLookAgain()
     {
-        if (Phase != Phase.Deciding || LookedAgain || SightLevel != SightLevel.Seen) return "There is nothing more to see.";
+        if (Phase != Phase.Deciding || LookedAgain || SightLevel == SightLevel.Unseen) return "There is nothing more to see.";
         return _data.Match.LookAgainNerve > Nerve ? "You don't have the Nerve." : null;
     }
 
-    /// <summary>Goes over an incident that was seen at a distance once more, slowly.</summary>
+    /// <summary>Goes over an incident that was seen once more, slowly.</summary>
     public void LookAgain()
     {
         if (WhyNotLookAgain() is { } reason) throw new InvalidOperationException(reason);
@@ -328,12 +377,17 @@ public sealed class Match
         if (after != before)
         {
             var (attacker, defender) = (Scene.Bodies[Scene.Pairs[after].Attacker].Player, Scene.Bodies[Scene.Pairs[after].Defender].Player);
-            var truth = _data.Incidents.PickTruth(_rng, _incident.Situation.Kind, Heat,
+            var truth = _data.Incidents.PickTruth(_rng, _incident.Situation, Heat,
                 _players[IndexOf(attacker)].Mood, _players[IndexOf(defender)].Mood, _data.Match.WindUpFactor);
             _incident = _incident with { Attacker = attacker, Defender = defender, Truth = truth };
         }
         if (TroubleIn is { } zone && Scene.FreeKick is not null)
-            _incident = _incident with { Situation = _incident.Situation with { InBox = zone != Zone.Wall } };
+        {
+            // Now it is known where it happens, the Laws may see it differently.
+            var situation = _incident.Situation with { InBox = zone != Zone.Wall };
+            var truth = _data.Incidents.Truths.FirstOrDefault(t => t.Id == _incident.Truth.Id)?.In(situation) ?? _incident.Truth;
+            _incident = _incident with { Situation = situation, Truth = truth };
+        }
     }
 
     /// <summary>Spends half-time one way, and starts the second half.</summary>
@@ -357,9 +411,9 @@ public sealed class Match
     }
 
     /// <summary>
-    /// Asks the linesman what he saw. It is free, he is sometimes wrong, and the crowd doesn't like the delay.
+    /// Asks the linesman what he saw. The further away he was, the more often he is wrong. The crowd doesn't like the delay.
     /// </summary>
-    public Decision AskLinesman()
+    public Advice AskLinesman()
     {
         if (WhyNotAskLinesman() is { } reason) throw new InvalidOperationException(reason);
         if (LinesmanSays is { } already) return already;
@@ -368,14 +422,15 @@ public sealed class Match
         return LinesmanSays.Value;
     }
 
-    private Decision OpinionOfLinesman()
+    private Advice OpinionOfLinesman()
     {
         var incident = _incident!;
-        var isRight = _rng.NextDouble() * 100 < _data.Match.Linesman.RightPercent;
-        var mistake = _rng.Pick(_data.Incidents.TruthsFor(incident.Situation.Kind), 
-            t => t.Restart == incident.Truth.Restart && t.Card == incident.Truth.Card ? 0 : 1).Truth;
-        var opinion = isRight ? incident.Truth : mistake;
-        return new(opinion.Restart, opinion.Card);
+        var isRight = _rng.NextDouble() * 100 < LinesmanPercent;
+        var seesCard = LinesmanMetres <= _data.Match.Linesman.CardWithin;
+        Advice About(Truth truth) => new(truth.Restart, seesCard ? truth.Card : null);
+        var correct = About(incident.Truth);
+        var mistake = _rng.Pick(_data.Incidents.TruthsFor(incident.Situation.Kind).Select(t => About(t.In(incident.Situation))), a => a == correct ? 0 : 1);
+        return isRight ? correct : mistake;
     }
 
     /// <summary>The Nerve a delivery costs.</summary>
@@ -453,6 +508,7 @@ public sealed class Match
             if (right) _quietCalls = _data.Match.BigCall.QuietCallsWhenRight;
         }
 
+        Leaning = (against, Leaning is { } before && before.Side == against ? before.Calls + 1 : 1);
         _calls.Add(new(Scene.Moment, incident, SightLevel, decision, score, tooSlow));
         _last = (incident, decision);
         _hand.Refill(delivery.Keep is null ? null : _data.Tools[delivery.Keep], Total(ToolEffectKind.DrawTools));
@@ -482,6 +538,9 @@ public sealed class Match
             callAuthority += _data.Match.Favour.Authority;
             callHeat += _data.Match.Favour.Heat;
         }
+        var lean = LeanCost(against);
+        callAuthority += lean.Authority;
+        callHeat += lean.Heat;
         if (_quietCalls > 0) callAuthority = Math.Max(0, callAuthority);
         if (Respected) callHeat = Cut(callHeat, _data.Match.Respect.SavesHeat);
 
@@ -584,10 +643,22 @@ public sealed class Match
         return Sight.LevelOf(stance, Scene.Spots, players.IndexOf(_incident!.Attacker), players.IndexOf(_incident.Defender));
     }
 
-    /// <summary>The side a free kick was just given to in open play, if one was. It is taken next, in place of a corner.</summary>
-    private Side? FreeKickFor => _last is ({ Situation: { InBox: false } situation }, { Restart: Restart.FoulByAttacker or Restart.FoulByDefender } decision)
-        && _calls[^1].Moment == Moment.OpenPlay
-        ? situation.GoesAgainst(decision.Restart) == Side.Home ? Side.Away : Side.Home : null;
+    /// <summary>
+    /// A free kick just given in open play, near enough to put into the box: who takes it, and where from, counted from
+    /// the goal they attack. It is taken next, in place of a corner.
+    /// </summary>
+    private (Side Side, Spot At)? FreeKickNext
+    {
+        get
+        {
+            if (_last is not ({ Situation: { InBox: false } situation }, { Restart: Restart.FoulByAttacker or Restart.FoulByDefender } decision)
+                || _calls[^1].Moment != Moment.OpenPlay) return null;
+            // A free kick to the defenders is counted from the other goal.
+            var at = decision.Restart == Restart.FoulByDefender ? situation.Where : new Spot(-situation.Where.X, 105 - situation.Where.Y);
+            var side = situation.GoesAgainst(decision.Restart) == Side.Home ? Side.Away : Side.Home;
+            return at.Length <= _data.Match.FreeKickWithin ? (side, at) : null;
+        }
+    }
 
     private void Advance()
     {
@@ -608,12 +679,12 @@ public sealed class Match
         }
 
         var moment = moments[CallsMade];
-        var freeKickFor = moment == Moment.Corner ? FreeKickFor : null;
-        if (freeKickFor is not null) moment = Moment.FreeKick;
+        var freeKick = moment == Moment.Corner ? FreeKickNext : null;
+        if (freeKick is not null) moment = Moment.FreeKick;
         (LinesmanSays, _askedLinesman, Stance, Warned, LookedAgain) = (null, false, null, null, false);
-        _incident = _nextIncident(new(moment, Heat, Players, freeKickFor));
-        Scene = _data.Scenes.Create(_rng, moment, _incident, _players, _data.Teams, _data.Match.Legs.Start - Legs);
+        _incident = _nextIncident(new(moment, Heat, Players, freeKick?.Side));
+        Scene = _data.Scenes.Create(_rng, moment, _incident, _players, _data.Teams, _data.Match.Legs.Start - Legs, freeKick?.At);
         if (Scene.IsSetPiece) Phase = Phase.Positioning;
-        else WatchFrom(new(Scene.RefereeStart, new(0, 0))); // Open play is seen from wherever the referee ended up.
+        else WatchFrom(new(Scene.RefereeStart, _incident.Situation.Where)); // Open play is seen from wherever the referee ended up.
     }
 }

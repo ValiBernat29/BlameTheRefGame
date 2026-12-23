@@ -93,8 +93,8 @@ public class BigCallTests
 
     [Theory]
     [InlineData("captains-word", 0, -24, 0, 12)]
-    [InlineData("quick-restart", 0, -16, 0, 8)]
-    [InlineData("whistle-blast", 12, 0, -6, 0)]
+    [InlineData("quick-restart", 0, -12, 0, 6)]
+    [InlineData("whistle-blast", 10, 4, -5, 4)]
     [InlineData("make-an-example", 0, -60, 0, 30)]
     [InlineData("stern-lecture", 0, 6, 0, 6)]
     [InlineData("whole-class", 0, -8, 0, 4)]

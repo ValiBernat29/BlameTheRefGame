@@ -19,6 +19,7 @@ public sealed record OpenPlaySettings
     /// 90 would leave it to luck.
     /// </summary>
     public required double AngleSpread { get; init; }
+    /// <summary>Everybody else who is near enough to draw, the covering defenders included.</summary>
     public required int Bystanders { get; init; }
     public required double BystandersFrom { get; init; }
     public required double BystandersTo { get; init; }
@@ -88,10 +89,13 @@ public sealed record Pair(int Attacker, int Defender, Zone Zone);
 /// <param name="ByWall">Where whoever minds the wall stands.</param>
 public sealed record FreeKick(Spot Ball, IReadOnlyList<int> Wall, WallMinder Minder, Spot ByWall);
 
-/// <summary>Who is where when an incident happens.</summary>
-/// <param name="CornerFromLeft">Which side a corner or free kick is taken from. Means nothing in open play.</param>
+/// <summary>Who is where when an incident happens. The goal under attack is at 0,0 and Y grows up the pitch.</summary>
+/// <param name="CornerFromLeft">Which side a corner or free kick is taken from, or an open-play incident is on.</param>
 public sealed record Scene(Moment Moment, IReadOnlyList<Body> Bodies, Spot RefereeStart, Side Attackers, bool CornerFromLeft)
 {
+    /// <summary>Where the nearer linesman stands.</summary>
+    public Spot Linesman { get; init; }
+
     /// <summary>The marked attackers at a corner or free kick. Any of them could be the next problem.</summary>
     public IReadOnlyList<Pair> Pairs { get; init; } = [];
 
@@ -112,6 +116,8 @@ public sealed record SceneTable
 {
     /// <summary>The metres between an attacker and his marker.</summary>
     public required double PairGap { get; init; }
+    /// <summary>How far from the middle of the pitch the linesmen run. Each has a touchline and half the pitch.</summary>
+    public required double LinesmanAt { get; init; }
     public required OpenPlaySettings OpenPlay { get; init; }
     public required CornerSettings Corner { get; init; }
     public required FreeKickSettings FreeKick { get; init; }
@@ -132,38 +138,72 @@ public sealed record SceneTable
     /// <summary>
     /// Places the players around an incident. Nothing here reads the truth, so where people stand can't give it away.
     /// </summary>
-    public Scene Create(Rng rng, Moment moment, Incident incident, IReadOnlyList<PlayerState> players, Teams teams, int legsSpent) =>
+    public Scene Create(Rng rng, Moment moment, Incident incident, IReadOnlyList<PlayerState> players, Teams teams, int legsSpent, Spot? foulAt = null) =>
         moment switch
         {
             Moment.Corner => CreateCorner(rng, incident, players, teams),
-            Moment.FreeKick => CreateFreeKick(rng, incident, players),
+            Moment.FreeKick => CreateFreeKick(rng, incident, players, foulAt),
             _ => CreateOpenPlay(rng, incident, players, legsSpent),
         };
 
     /// <summary>How likely trouble is at a pair, compared with the others. Everything it depends on is in plain sight.</summary>
     public double WeightOf(Zone zone, bool sign, Zone? habit, IncidentKind kind) =>
         (sign ? Corner.TellWeight : 1) * (zone == habit ? Corner.HabitWeight : 1)
-        * (zone != Zone.Wall ? 1 : kind == IncidentKind.ShirtPull ? FreeKick.WallWeight : 0); // Nobody slides into a wall.
+        * (zone != Zone.Wall ? 1 : kind is IncidentKind.ShirtPull or IncidentKind.Handball ? FreeKick.WallWeight : 0); // Nobody goes up for a header in a wall.
 
     private Scene CreateOpenPlay(Rng rng, Incident incident, IReadOnlyList<PlayerState> players, int legsSpent)
     {
-        var angle = rng.Between(0, 2 * Math.PI);
+        var where = incident.Situation.Where;
+        // The nearer linesman, and which way he is. A referee keeps play between the two of them, so starts on the other side.
+        var linesmanX = where.Y <= 52.5 ? LinesmanAt : -LinesmanAt;
+        var wide = Math.Sign(-linesmanX);
+
+        // Two players running for goal are side by side. Anybody else can face any way at all.
+        var goalwards = Math.Atan2(-where.Y, -where.X);
+        var line = incident.Situation.Kind == IncidentKind.Chase
+            ? goalwards + (rng.Next(2) == 0 ? 1 : -1) * rng.Between(95, 135) * Math.PI / 180 // The defender is a stride behind.
+            : rng.Between(0, 2 * Math.PI);
         var bodies = new List<Body>
         {
-            new(incident.Attacker, Spot.FromAngle(angle) * (PairGap / 2)),
-            new(incident.Defender, Spot.FromAngle(angle) * (-PairGap / 2)),
+            new(incident.Attacker, where - Spot.FromAngle(line) * (PairGap / 2)),
+            new(incident.Defender, where + Spot.FromAngle(line) * (PairGap / 2)),
         };
+
+        // The referee sees two players best from side on, and is up to AngleSpread off that.
+        var distance = OpenPlay.Nearest + rng.Between(0, OpenPlay.Spread) + OpenPlay.PerMissingLeg * legsSpent;
+        var off = rng.Between(-OpenPlay.AngleSpread, OpenPlay.AngleSpread) * Math.PI / 180;
+        var sides = new[] { line + off + Math.PI / 2, line + off - Math.PI / 2 }.Select(a => where + Spot.FromAngle(a) * distance).ToList();
+        // Trailing play on the far side from the linesman is best. Running off the pitch isn't an option.
+        double Suits(Spot s) => (Math.Abs(s.X) > 33 || s.Y is < 1 or > 104 ? -100 : 0) + (s.X - where.X) * wide + (s.Y - where.Y) * 1.5;
+        var start = sides.MaxBy(Suits);
+        start = new(Math.Clamp(start.X, -33, 33), Math.Clamp(start.Y, 1, 104));
+
+        // The covering defenders are between here and the goal, and nobody else on their side is.
         var others = new Others(rng, incident, players);
+        var (attackers, defenders) = (incident.Attacker.Side, incident.Defender.Side);
+        var ahead = Spot.FromAngle(goalwards);
+        var across = new Spot(-ahead.Y, ahead.X);
         for (var i = 0; i < OpenPlay.Bystanders; i++)
         {
-            var place = Spot.FromAngle(rng.Between(0, 2 * Math.PI)) * rng.Between(OpenPlay.BystandersFrom, OpenPlay.BystandersTo);
-            if (others.Next(i % 2 == 0 ? Side.Home : Side.Away) is { } player) bodies.Add(new(player, place));
+            var covers = i < incident.Situation.Covering;
+            if (others.Next(covers || i % 2 == 0 ? defenders : attackers) is not { } player) continue;
+            var spot = where;
+            for (var tries = 0; tries < 12; tries++)
+            {
+                var away = rng.Between(OpenPlay.BystandersFrom, OpenPlay.BystandersTo);
+                var turn = rng.Between(-70, 70) * Math.PI / 180;
+                var forward = covers || (player.Side == attackers && rng.Next(3) == 0) ? Math.Min(away, where.Length - 2) : -away;
+                spot = where + ahead * (forward * Math.Cos(turn)) + across * (away * Math.Sin(turn));
+                spot = new(Math.Clamp(spot.X, -33, 33), Math.Clamp(spot.Y, 1.5, 103));
+                if (bodies.All(b => b.Spot.DistanceTo(spot) > 1.4) && start.DistanceTo(spot) > 2) break;
+            }
+            bodies.Add(new(player, spot));
         }
-        var distance = OpenPlay.Nearest + rng.Between(0, OpenPlay.Spread) + OpenPlay.PerMissingLeg * legsSpent;
-        var offSide = rng.Between(-OpenPlay.AngleSpread, OpenPlay.AngleSpread) * Math.PI / 180;
-        var whichSide = rng.Next(2) == 0 ? 1 : -1;
-        var start = Spot.FromAngle(angle + offSide + whichSide * Math.PI / 2) * distance;
-        return new(Moment.OpenPlay, bodies, start, incident.Situation.AttackingSide, false);
+
+        // In his own half he keeps level with the second-last defender. Otherwise he waits, further up.
+        var lastMan = bodies.Where(b => b.Player.Side == defenders).Select(b => b.Spot.Y).Append(where.Y).Min();
+        var linesman = new Spot(linesmanX, where.Y <= 52.5 ? lastMan : 52.5 + (where.Y - 52.5) / 2);
+        return new(Moment.OpenPlay, bodies, start, incident.Situation.AttackingSide, where.X < 0) { Linesman = linesman };
     }
 
     private Scene CreateCorner(Rng rng, Incident incident, IReadOnlyList<PlayerState> players, Teams teams)
@@ -203,7 +243,7 @@ public sealed record SceneTable
             if (player is not null) bodies.Add(new(player, Mirror(layout.Defenders[i])));
         }
         var start = new Spot(rng.Between(Corner.StartFrom.X, Corner.StartTo.X), rng.Between(Corner.StartFrom.Y, Corner.StartTo.Y));
-        return new(Moment.Corner, bodies, start, attackers, fromLeft) { Pairs = pairs };
+        return new(Moment.Corner, bodies, start, attackers, fromLeft) { Pairs = pairs, Linesman = new(LinesmanAt, 0.3) }; // By the flag, in line with the goal line.
     }
 
     private string?[] Signs(Rng rng, int pairs, int count)
@@ -217,14 +257,16 @@ public sealed record SceneTable
         return signs;
     }
 
-    private Scene CreateFreeKick(Rng rng, Incident incident, IReadOnlyList<PlayerState> players)
+    private Scene CreateFreeKick(Rng rng, Incident incident, IReadOnlyList<PlayerState> players, Spot? foulAt)
     {
         var attackers = incident.Situation.AttackingSide;
         var defenders = attackers == Side.Home ? Side.Away : Side.Home;
         var layout = FreeKick.Layouts[rng.Next(FreeKick.Layouts.Count)];
-        var fromLeft = rng.Next(2) == 0;
+        // It is taken where the foul was, or as near as leaves room for a wall outside the box.
+        var ball = new Spot(rng.Between(FreeKick.BallFrom.X, FreeKick.BallTo.X) * (rng.Next(2) == 0 ? -1 : 1), rng.Between(FreeKick.BallFrom.Y, FreeKick.BallTo.Y));
+        if (foulAt is { } foul) ball = new(Math.Clamp(foul.X, -FreeKick.BallTo.X, FreeKick.BallTo.X), Math.Clamp(foul.Y, FreeKick.BallFrom.Y, FreeKick.BallTo.Y));
+        var fromLeft = ball.X < 0;
         Spot Mirror(Spot spot) => fromLeft ? spot : new(-spot.X, spot.Y);
-        var ball = Mirror(new(-rng.Between(FreeKick.BallFrom.X, FreeKick.BallTo.X), rng.Between(FreeKick.BallFrom.Y, FreeKick.BallTo.Y)));
 
         // The last pair is the attacker who joins the wall and the man next to him.
         var zones = layout.Pairs.Select(p => p.Zone).Append(Zone.Wall).ToList();
@@ -286,7 +328,12 @@ public sealed record SceneTable
         var byWall = middle + across * (PairGap + FreeKick.StartByWall);
         var start = minder == WallMinder.Referee ? byWall
             : new Spot(FreeKick.StartByBox.X * (scene.CornerFromLeft ? 1 : -1), FreeKick.StartByBox.Y);
-        return scene with { Bodies = bodies, RefereeStart = start, FreeKick = kick with { Minder = minder, ByWall = byWall } };
+        var lastMan = scene.Pairs.Where(p => p.Zone != Zone.Wall).Select(p => scene.Bodies[p.Defender].Spot.Y).DefaultIfEmpty(11).Min();
+        return scene with
+        {
+            Bodies = bodies, RefereeStart = start, FreeKick = kick with { Minder = minder, ByWall = byWall },
+            Linesman = minder == WallMinder.Linesman ? byWall : new(LinesmanAt, lastMan),
+        };
     }
 
     /// <summary>Deals out the players who aren't part of the incident, one at a time.</summary>
