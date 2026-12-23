@@ -11,6 +11,9 @@
     "quietCallsWhenRight": 1,
     "wrong": { "authority": -40, "heat": 0 }
   },
+  "legs": { "start": 10, "atHalfTime": 4, "metresPerLeg": 6 },
+  "linesman": { "rightPercent": 75, "heat": 3 },
+  "ratings": { "highAuthority": 50, "accurate": 0.65, "failedBelow": 0.4 },
   "windUpFactor": 2,
   "moments": [ "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner" ]
 }

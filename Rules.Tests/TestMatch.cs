@@ -28,10 +28,17 @@ internal static class TestMatch
     public static Match Repeating(Incident incident, string[] tools, int authority = 90, int heat = 20, int nerve = 10) =>
         new(With(authority, heat, nerve), seed: 1, tools, _ => incident);
 
+    /// <summary>Open play only, and a sharp view saves nothing, so a call costs the same wherever the referee is.</summary>
     public static GameData With(int authority = 90, int heat = 40, int nerve = 5) => Data with
     {
         Referee = Data.Referee with { Authority = authority },
-        Match = Data.Match with { StartingHeat = heat, Nerve = Data.Match.Nerve with { Start = nerve } },
+        Match = Data.Match with
+        {
+            StartingHeat = heat,
+            Nerve = Data.Match.Nerve with { Start = nerve },
+            Moments = Enumerable.Repeat(Moment.OpenPlay, 8).ToList(),
+        },
+        Sight = Data.Sight with { SharpSavesAuthority = 0 },
     };
 
     public static Delivery Play(params string[] tools) => new(tools);

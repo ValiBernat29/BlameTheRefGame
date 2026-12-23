@@ -4,6 +4,15 @@ namespace BlameTheRef.Rules.Tests;
 
 internal static class RandomPlay
 {
+    /// <summary>At a corner, runs to a random spot that the rules allow, or stands still.</summary>
+    public static void TakeSpot(Match match, Rng chooser)
+    {
+        if (match.Phase != Phase.Positioning) return;
+        var spot = new Spot(chooser.Between(-20, 20), chooser.Between(1, 30));
+        if (match.WhyNotStandAt(spot) is not null) spot = match.Scene.RefereeStart;
+        match.StandAt(new(spot, new(chooser.Between(-5, 5), 6)));
+    }
+
     /// <summary>Picks a random decision and a random way to deliver it that the rules allow.</summary>
     public static (Decision, Delivery) Pick(Match match, Rng chooser, bool allowReplay = true)
     {

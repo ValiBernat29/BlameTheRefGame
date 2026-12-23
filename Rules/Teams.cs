@@ -21,6 +21,10 @@ public sealed record SquadPlayer
 public sealed record Team
 {
     public required string Name { get; init; }
+    /// <summary>Where the team likes to aim its corners. A tendency, not a promise.</summary>
+    public required Zone CornerHabit { get; init; }
+    /// <summary>Scouting notes, shown before the match.</summary>
+    public required IReadOnlyList<string> Notes { get; init; }
     public required IReadOnlyList<SquadPlayer> Players { get; init; }
 }
 
@@ -29,6 +33,8 @@ public sealed record Teams
 {
     public required Team Home { get; init; }
     public required Team Away { get; init; }
+
+    public Team Of(Side side) => side == Side.Home ? Home : Away;
 
     public IEnumerable<PlayerState> AtKickOff() =>
         Home.Players.Select(p => new PlayerState(new(p.Name, Side.Home), p.Trouble))

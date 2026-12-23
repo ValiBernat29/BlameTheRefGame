@@ -1,10 +1,14 @@
 {
-  "home": { "name": "Grimble Town", "players": [
+  "home": { "name": "Grimble Town", "cornerHabit": "Near", "notes": [
+    "Grimble Town load the near post at corners.",
+    "Sugden is usually involved. He has never once been to blame, according to Sugden." ], "players": [
     { "name": "Ogden", "trouble": 0 }, { "name": "Pratt", "trouble": 1 }, { "name": "Sugden", "trouble": 5 },
     { "name": "Birtles", "trouble": 1 }, { "name": "Mole", "trouble": 1 }, { "name": "Fairweather", "trouble": 1 },
     { "name": "Crisp", "trouble": 1 }, { "name": "Hardcastle", "trouble": 1 }, { "name": "Tibbs", "trouble": 1 },
     { "name": "Onions", "trouble": 1 }, { "name": "Lamb", "trouble": 1 } ] },
-  "away": { "name": "Port Addle Athletic", "players": [
+  "away": { "name": "Port Addle Athletic", "cornerHabit": "Far", "notes": [
+    "Port Addle like the far post at corners, away from prying eyes.",
+    "Kettle has a drama certificate and a short temper." ], "players": [
     { "name": "Pike", "trouble": 0 }, { "name": "Strand", "trouble": 1 }, { "name": "Gannet", "trouble": 1 },
     { "name": "Kettle", "trouble": 5 }, { "name": "Bosun", "trouble": 1 }, { "name": "Winkle", "trouble": 1 },
     { "name": "Moss", "trouble": 1 }, { "name": "Quill", "trouble": 1 }, { "name": "Dredge", "trouble": 1 },

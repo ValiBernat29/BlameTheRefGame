@@ -17,8 +17,12 @@ public class MatchTests
         var match = new Match(Data, seed, [.. Data.Referee.StartingTools, .. Data.Referee.Pool]);
         var chooser = new Rng(choices);
         var log = new List<object?>();
-        while (match.Current is { } incident)
+        while (!match.IsOver)
         {
+            RandomPlay.TakeSpot(match, chooser);
+            log.AddRange([match.Stance, match.SightLevel, string.Join(",", match.Scene.Bodies), match.Legs]);
+            if (chooser.Next(3) == 0) log.Add(match.AskLinesman());
+            var incident = match.Current!;
             var (decision, delivery) = RandomPlay.Pick(match, chooser);
             log.AddRange([incident, decision, string.Join(",", match.Hand.Select(t => t.Id)), string.Join(",", delivery.Tools),
                 delivery.Keep, delivery.BigCall, match.Decide(decision, delivery)]);
@@ -45,7 +49,11 @@ public class MatchTests
         var match = new Match(Data, 1);
         Assert.Equal((90, 40, 5, 3), (match.Authority, match.Heat, match.Nerve, match.Hand.Count));
         var calls = 0;
-        for (; !match.IsOver; calls++) match.Decide(new(Restart.PlayOn));
+        for (; !match.IsOver; calls++)
+        {
+            RandomPlay.TakeSpot(match, new Rng(1));
+            match.Decide(new(Restart.PlayOn));
+        }
         Assert.Equal(8, calls);
         Assert.False(match.Abandoned);
     }

@@ -6,7 +6,7 @@
     { "id": "captains-word", "name": "Captain's word", "nerve": 2, "needs": "Nothing", "effects": [
       { "kind": "Heat", "normal": -12, "bigRight": -24, "bigWrong": 12 },
       { "kind": "OweFavour", "normal": 1, "bigRight": 1, "bigWrong": 1 } ] },
-    { "id": "quick-restart", "name": "Quick restart", "nerve": 1, "needs": "Nothing", "effects": [
+    { "id": "quick-restart", "name": "Quick restart", "nerve": 1, "needs": "Nothing", "rulesOutLinesman": true, "effects": [
       { "kind": "CutCallHeat", "normal": 10, "bigRight": 20, "bigWrong": -10 },
       { "kind": "CalmPlayers", "normal": -1, "bigRight": -1, "bigWrong": -1 } ] },
     { "id": "whistle-blast", "name": "Whistle blast", "nerve": 1, "needs": "Nothing", "effects": [

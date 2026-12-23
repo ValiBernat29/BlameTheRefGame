@@ -61,6 +61,9 @@ public sealed record Tool
         _ => throw new InvalidOperationException($"Unknown need {Needs}."),
     };
 
+    /// <summary>Play restarts too fast to ask the linesman.</summary>
+    public bool RulesOutLinesman { get; init; }
+
     /// <summary>This tool lets the player see whether the call was right.</summary>
     public bool PlaysReplay => Effects.Any(e => e.Kind == ToolEffectKind.HeatByReplay);
 }
@@ -93,6 +96,8 @@ public sealed record Referee
     public required int Authority { get; init; }
     public required int NervePerCard { get; init; }
     public required int HeatPerCard { get; init; }
+    /// <summary>Moving further than this many metres costs one more Leg.</summary>
+    public required double ExtraLegBeyond { get; init; }
     public required IReadOnlyList<string> StartingTools { get; init; }
     /// <summary>Tools that can be won later. In Test A they can be swapped in for testing.</summary>
     public required IReadOnlyList<string> Pool { get; init; }

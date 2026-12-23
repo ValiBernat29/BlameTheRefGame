@@ -1,0 +1,30 @@
+{
+  "pairGap": 1.0,
+  "openPlay": { "nearest": 8, "spread": 9, "perMissingLeg": 0.8, "angleSpread": 55, "bystanders": 5, "bystandersFrom": 2.0, "bystandersTo": 8.0 },
+  "corner": {
+    "tells": 2,
+    "tellWeight": 3,
+    "habitWeight": 2,
+    "tellSigns": [ "has a fistful of shirt already", "keeps glancing at the corner taker", "is having words with his marker", "is backing in, elbows out" ],
+    "startFrom": { "x": -12, "y": 24 },
+    "startTo": { "x": 12, "y": 30 },
+    "layouts": [
+      { "name": "Crowded six-yard box",
+        "pairs": [ { "x": -5.5, "y": 4.0, "zone": "Near", "angle": 80 }, { "x": -1.0, "y": 5.5, "zone": "Middle", "angle": 20 }, { "x": 2.5, "y": 8.5, "zone": "Middle", "angle": 130 }, { "x": 7.0, "y": 5.0, "zone": "Far", "angle": 60 } ],
+        "attackers": [ { "x": -9.0, "y": 14.0 } ],
+        "defenders": [ { "x": 0.0, "y": 0.8 }, { "x": -3.6, "y": 0.6 }, { "x": 4.0, "y": 13.5 } ] },
+      { "name": "Late runners",
+        "pairs": [ { "x": -6.5, "y": 7.0, "zone": "Near", "angle": 150 }, { "x": 0.5, "y": 10.5, "zone": "Middle", "angle": 90 }, { "x": 5.0, "y": 11.5, "zone": "Far", "angle": 40 }, { "x": 9.5, "y": 7.5, "zone": "Far", "angle": 110 } ],
+        "attackers": [ { "x": 1.0, "y": 19.0 } ],
+        "defenders": [ { "x": 0.0, "y": 1.0 }, { "x": -4.0, "y": 3.0 }, { "x": 3.0, "y": 5.0 } ] },
+      { "name": "Near-post stack",
+        "pairs": [ { "x": -7.5, "y": 5.5, "zone": "Near", "angle": 30 }, { "x": -4.5, "y": 6.8, "zone": "Near", "angle": 100 }, { "x": 1.5, "y": 6.0, "zone": "Middle", "angle": 160 }, { "x": 8.0, "y": 9.0, "zone": "Far", "angle": 70 } ],
+        "attackers": [ { "x": -1.5, "y": 15.5 } ],
+        "defenders": [ { "x": 0.3, "y": 0.9 }, { "x": -3.5, "y": 1.2 }, { "x": -5.5, "y": 12.5 } ] },
+      { "name": "Spread across the box",
+        "pairs": [ { "x": -9.0, "y": 9.0, "zone": "Near", "angle": 0 }, { "x": -2.0, "y": 7.5, "zone": "Middle", "angle": 70 }, { "x": 4.5, "y": 6.0, "zone": "Far", "angle": 140 }, { "x": 11.0, "y": 10.0, "zone": "Far", "angle": 20 } ],
+        "attackers": [ { "x": 3.0, "y": 16.0 } ],
+        "defenders": [ { "x": 0.0, "y": 0.8 }, { "x": 1.5, "y": 3.2 }, { "x": -4.5, "y": 13.0 } ] }
+    ]
+  }
+}

@@ -31,4 +31,20 @@ public sealed class Rng
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(exclusiveMax);
         return (int)(NextDouble() * exclusiveMax);
     }
+
+    /// <summary>From <paramref name="low"/> to <paramref name="high"/>.</summary>
+    public double Between(double low, double high) => low + NextDouble() * (high - low);
+
+    /// <summary>Picks one item, using exactly one number from the generator. Items with weight 0 are never picked.</summary>
+    public T Pick<T>(IEnumerable<T> items, Func<T, double> weightOf)
+    {
+        var options = items.Select(item => (Item: item, Weight: weightOf(item))).Where(o => o.Weight > 0).ToList();
+        var roll = NextDouble() * options.Sum(o => o.Weight);
+        foreach (var (item, weight) in options)
+        {
+            if (roll < weight) return item;
+            roll -= weight;
+        }
+        return options[^1].Item; // Only reached through rounding.
+    }
 }

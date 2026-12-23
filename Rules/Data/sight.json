@@ -1,0 +1,8 @@
+{
+  "coneDegrees": 70,
+  "reach": 30,
+  "sharpWithin": 12,
+  "bodyRadius": 0.3,
+  "seenShare": 0.5,
+  "sharpSavesAuthority": 3
+}

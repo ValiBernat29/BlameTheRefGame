@@ -167,7 +167,7 @@ public class ToolTests
     [Fact]
     public void Tools_are_drawn_three_at_a_time_and_one_can_be_kept()
     {
-        var match = new Match(Data, 3);
+        var match = new Match(With(), 3);
         var kept = match.Hand[0].Id;
         Assert.Null(match.WhyNot(new(Restart.PlayOn), new([], Keep: kept)));
         match.Decide(new(Restart.PlayOn), new([], Keep: kept));

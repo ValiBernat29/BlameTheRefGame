@@ -101,9 +101,9 @@ public sealed record IncidentTable
         return new(new(kind, attackers, inBox, advantageOn), truth, attacker.Player, defender.Player);
 
         PlayerState PickPlayer(Func<PlayerState, bool> onThisSide) =>
-            Pick(rng, request.Players.Where(onThisSide), p => p.SentOff ? 0 : p.Trouble);
+            rng.Pick(request.Players.Where(onThisSide), p => p.SentOff ? 0 : p.Trouble);
 
-        Truth PickTruth() => Pick(rng, TruthsFor(kind), t => t.PercentAt(request.Heat) * (t.Restart switch
+        Truth PickTruth() => rng.Pick(TruthsFor(kind), t => t.PercentAt(request.Heat) * (t.Restart switch
         {
             Restart.FoulByDefender => Weight(defender.Mood),
             Restart.FoulByAttacker => Weight(attacker.Mood),
@@ -111,18 +111,5 @@ public sealed record IncidentTable
         })).Truth;
 
         double Weight(Mood mood) => mood switch { Mood.Behaving => 0, Mood.WoundUp => windUpFactor, _ => 1 };
-    }
-
-    /// <summary>Picks one item, using exactly one number from the generator. Items with weight 0 are never picked.</summary>
-    private static T Pick<T>(Rng rng, IEnumerable<T> items, Func<T, double> weightOf)
-    {
-        var options = items.Select(item => (Item: item, Weight: weightOf(item))).Where(o => o.Weight > 0).ToList();
-        var roll = rng.NextDouble() * options.Sum(o => o.Weight);
-        foreach (var (item, weight) in options)
-        {
-            if (roll < weight) return item;
-            roll -= weight;
-        }
-        return options[^1].Item; // Only reached through rounding.
     }
 }

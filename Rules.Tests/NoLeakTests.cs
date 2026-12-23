@@ -70,8 +70,12 @@ public class NoLeakTests
             return incident with { Truth = truths[(truths.IndexOf(incident.Truth) + 1) % truths.Count] };
         });
         var told = new List<object>();
-        while (match.Current is { } incident)
+        while (!match.IsOver)
         {
+            told.AddRange([match.Phase, string.Join(",", match.Scene.Bodies), match.Scene.RefereeStart]);
+            RandomPlay.TakeSpot(match, chooser);
+            told.AddRange([match.SightLevel, match.Legs]);
+            var incident = match.Current!;
             // Replays are the one allowed way to learn the truth early, so this referee never asks for one.
             var (decision, delivery) = RandomPlay.Pick(match, chooser, allowReplay: false);
             told.AddRange([incident.Situation, incident.Attacker, incident.Defender, string.Join(",", match.Hand.Select(t => t.Id))]);

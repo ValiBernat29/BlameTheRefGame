@@ -5,7 +5,8 @@ namespace BlameTheRef.Rules;
 
 /// <summary>Every number the rules use, loaded from the files in Data/.</summary>
 public sealed record GameData(
-    CallTable Calls, IncidentTable Incidents, MatchSettings Match, ToolBox Tools, Referee Referee, Teams Teams)
+    CallTable Calls, IncidentTable Incidents, MatchSettings Match, ToolBox Tools, Referee Referee, Teams Teams,
+    SightSettings Sight, SceneTable Scenes)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -22,7 +23,9 @@ public sealed record GameData(
             Parse<MatchSettings>(ReadFile("match.json")),
             ToolBox.Parse(ReadFile("tools.json")),
             Parse<Referee>(ReadFile("brenda.json")),
-            Teams.Parse(ReadFile("teams.json")));
+            Teams.Parse(ReadFile("teams.json")),
+            Parse<SightSettings>(ReadFile("sight.json")),
+            SceneTable.Parse(ReadFile("scenes.json")));
         // Fails here, rather than mid-match, if a referee is given a tool that doesn't exist.
         foreach (var id in data.Referee.StartingTools.Concat(data.Referee.Pool)) _ = data.Tools[id];
         return data;

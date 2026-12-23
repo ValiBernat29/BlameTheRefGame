@@ -3,6 +3,7 @@
   "authority": 90,
   "nervePerCard": 2,
   "heatPerCard": 5,
+  "extraLegBeyond": 12,
   "startingTools": [
     "stern-lecture", "stern-lecture", "captains-word", "captains-word", "quick-restart",
     "whistle-blast", "whistle-blast", "make-an-example"
