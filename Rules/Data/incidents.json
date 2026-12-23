@@ -1,0 +1,18 @@
+{
+  "moments": [
+    { "moment": "OpenPlay", "shirtPullPercent": 0,  "inBoxPercent": 15,  "advantagePercent": 25, "homeAttacksPercent": 50 },
+    { "moment": "Corner",   "shirtPullPercent": 70, "inBoxPercent": 100, "advantagePercent": 0,  "homeAttacksPercent": 50 }
+  ],
+  "truths": [
+    { "id": "clean-tackle",    "type": "Tackle",    "restart": "PlayOn",         "card": "None",   "calmPercent": 30, "boilingPercent": 20 },
+    { "id": "careless-tackle", "type": "Tackle",    "restart": "FoulByDefender", "card": "None",   "calmPercent": 32, "boilingPercent": 28 },
+    { "id": "reckless-tackle", "type": "Tackle",    "restart": "FoulByDefender", "card": "Yellow", "calmPercent": 17, "boilingPercent": 24 },
+    { "id": "violent-tackle",  "type": "Tackle",    "restart": "FoulByDefender", "card": "Red",    "calmPercent": 5,  "boilingPercent": 12 },
+    { "id": "dive",            "type": "Dive",      "restart": "FoulByAttacker", "card": "Yellow", "calmPercent": 16, "boilingPercent": 16 },
+
+    { "id": "fair-tussle",     "type": "ShirtPull", "restart": "PlayOn",         "card": "None",   "calmPercent": 42, "boilingPercent": 32 },
+    { "id": "held-shirt",      "type": "ShirtPull", "restart": "FoulByDefender", "card": "None",   "calmPercent": 33, "boilingPercent": 33 },
+    { "id": "blatant-hold",    "type": "ShirtPull", "restart": "FoulByDefender", "card": "Yellow", "calmPercent": 13, "boilingPercent": 23 },
+    { "id": "attacker-pulls",  "type": "ShirtPull", "restart": "FoulByAttacker", "card": "None",   "calmPercent": 12, "boilingPercent": 12 }
+  ]
+}

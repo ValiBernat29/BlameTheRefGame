@@ -1,0 +1,6 @@
+{
+  "authority": 90,
+  "startingHeat": 40,
+  "flashpoint": { "atHeat": 100, "authority": -25, "heatAfter": 50 },
+  "moments": [ "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner" ]
+}

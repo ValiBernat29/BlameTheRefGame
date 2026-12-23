@@ -4,6 +4,6 @@
     <RootNamespace>BlameTheRef.Rules</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Data/calls.json" LogicalName="calls.json" />
+    <EmbeddedResource Include="Data/*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

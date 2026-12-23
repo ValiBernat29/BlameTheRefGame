@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace BlameTheRef.Rules;
 
@@ -32,25 +31,9 @@ public sealed record CallTable
     public required SidedEffect Red { get; init; }
     public required AngryCrowd AngryCrowd { get; init; }
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
-    };
-
-    public static CallTable LoadDefault()
-    {
-        using var stream = typeof(CallTable).Assembly.GetManifestResourceStream("calls.json")
-            ?? throw new InvalidOperationException("calls.json is missing from the Rules library.");
-        using var reader = new StreamReader(stream);
-        return Parse(reader.ReadToEnd());
-    }
-
     public static CallTable Parse(string json)
     {
-        var table = JsonSerializer.Deserialize<CallTable>(json, JsonOptions)
-            ?? throw new JsonException("The call table is empty.");
+        var table = GameData.Parse<CallTable>(json);
         var duplicate = table.Rows.GroupBy(r => (r.Incident, r.Restart)).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null)
             throw new JsonException($"The call table has two rows for {duplicate.Key}.");

@@ -26,7 +26,8 @@ public readonly record struct Decision(Restart Restart, Card Card = Card.None);
 
 /// <summary>The public facts of an incident, known before the call. Never holds the truth.</summary>
 /// <param name="AttackingSide">The side of the player who went down or was held.</param>
-public sealed record Situation(IncidentKind Kind, Side AttackingSide, bool InBox)
+/// <param name="AdvantageOn">A team-mate is clear with the ball, for anyone to see.</param>
+public sealed record Situation(IncidentKind Kind, Side AttackingSide, bool InBox, bool AdvantageOn = false)
 {
     /// <summary>The side that loses out from a call.</summary>
     public Side GoesAgainst(Restart restart) => restart switch

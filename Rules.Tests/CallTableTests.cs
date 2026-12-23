@@ -11,7 +11,7 @@ namespace BlameTheRef.Rules.Tests;
 public class CallTableTests
 {
     private const int Calm = 40;
-    private static readonly CallTable Table = CallTable.LoadDefault();
+    private static readonly CallTable Table = GameData.LoadDefault().Calls;
 
     /// <summary>A situation where the given restart goes against the given side.</summary>
     private static Situation Against(Side side, IncidentKind kind, Restart restart, bool inBox)
@@ -114,8 +114,7 @@ public class CallTableTests
     [InlineData("\"ShirtPull\"", "\"ShirtTug\"")]
     public void Mistakes_in_the_data_are_caught_when_it_loads(string right, string wrong)
     {
-        using var stream = typeof(CallTable).Assembly.GetManifestResourceStream("calls.json")!;
-        var json = new StreamReader(stream).ReadToEnd();
+        var json = GameData.ReadFile("calls.json");
         Assert.Contains(right, json);
         Assert.Throws<JsonException>(() => CallTable.Parse(json.Replace(right, wrong)));
     }

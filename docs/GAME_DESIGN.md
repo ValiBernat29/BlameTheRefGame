@@ -285,6 +285,8 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 - Brenda's +5 Heat for showing a card is extra.
 - Tackles and dives share rows on purpose. Separate numbers would tell the player which one it was.
 - A decision always says who is penalised, so a dive can be given against the player who fell.
+- Playing on can't carry a card: it says nobody did anything wrong.
+- Shirt pulls have no advantage option in Test A.
 
 ### Everything else
 
