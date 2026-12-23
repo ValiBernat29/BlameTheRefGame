@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>BlameTheRef.Rules</AssemblyName>
+    <RootNamespace>BlameTheRef.Rules</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data/calls.json" LogicalName="calls.json" />
+  </ItemGroup>
+</Project>
