@@ -9,10 +9,16 @@ public class IncidentTests
     private const int Sample = 100_000;
     private static readonly GameData Data = GameData.LoadDefault();
 
-    private static List<Incident> Roll(Moment moment, int heat, ulong seed = 1)
+    private static readonly Dictionary<(Moment, int), List<Incident>> Rolled = [];
+
+    /// <summary>A large sample of incidents, shared between the tests that need the same one.</summary>
+    private static List<Incident> Roll(Moment moment, int heat)
     {
-        var rng = new Rng(seed);
-        return Enumerable.Range(0, Sample).Select(_ => Data.Incidents.Create(rng, moment, heat)).ToList();
+        if (Rolled.TryGetValue((moment, heat), out var sample)) return sample;
+        var rng = new Rng(1);
+        var request = new IncidentRequest(moment, heat, Data.Teams.AtKickOff().ToList());
+        sample = Enumerable.Range(0, Sample).Select(_ => Data.Incidents.Create(rng, request, windUpFactor: 2)).ToList();
+        return Rolled[(moment, heat)] = sample;
     }
 
     private static double Percent(IEnumerable<Incident> incidents, Func<Incident, bool> test)

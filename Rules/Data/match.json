@@ -1,6 +1,16 @@
 {
-  "authority": 90,
   "startingHeat": 40,
+  "handSize": 3,
   "flashpoint": { "atHeat": 100, "authority": -25, "heatAfter": 50 },
+  "nerve": { "start": 5, "max": 10, "perIncident": 1, "withoutTools": 3 },
+  "favour": { "authority": -4, "heat": 6 },
+  "bigCall": {
+    "extraNerve": 3,
+    "perMatch": 1,
+    "right": { "authority": 15, "heat": -40 },
+    "quietCallsWhenRight": 1,
+    "wrong": { "authority": -40, "heat": 0 }
+  },
+  "windUpFactor": 2,
   "moments": [ "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner", "OpenPlay", "Corner" ]
 }

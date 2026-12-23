@@ -302,6 +302,30 @@ Each cell is Authority / Heat. "Goes against" means the side that loses out. Row
 | Smart read | A sharp view cuts the call's Authority cost by 3 |
 | Stern lecture | The player commits no more fouls; +6 Heat |
 | Captain's word | -12 Heat. The next call against his team costs 4 more Authority and 6 more Heat |
-| Big Call tools | Right: the tools' numbers double. Wrong: they reverse |
+| Big Call tools | Right: the tools' numbers double. Wrong: they reverse. See the table below |
 | Ask the linesman | Free in Test A, right 75% of the time, +3 Heat |
 | Time runs out | Counts as play on, +5 Heat. The timer is off at first |
+
+### Tools and Big Calls
+
+"The player" is always the one the call goes against. Tools are paid for before Nerve comes back.
+
+| Tool | Normal | Right Big Call | Wrong Big Call |
+|---|---|---|---|
+| Stern lecture | He commits no more fouls; +6 Heat | So does his team's likeliest offender; +6 Heat | He is wound up; +6 Heat |
+| Captain's word | -12 Heat; owes a favour | -24 Heat; owes a favour | +12 Heat; owes a favour |
+| Quick restart | Call adds 10 less Heat; he is wound up | 20 less Heat; he is wound up | 10 more Heat; he is wound up |
+| Whistle blast | Call costs 5 less Authority | 10 less | 5 more |
+| Make an example (red only) | -30 Heat if right, +30 if wrong | -60 Heat | +30 Heat |
+| Take the register (any card) | 2 more tools for the next incident | 4 more | 2 fewer |
+| I saw that | His next card gives +4 Nerve | +8 | -4 |
+| Zero tolerance | Cards add no Heat for the 3 incidents after this one | 6 incidents | Cards add double Heat for 3 |
+| Whole class stays behind | -4 Heat per card shown, up to 5 cards | -8 | +4 |
+
+- Whistle blast and Quick restart can cut a cost to 0, never below.
+- **Wound up** (the grudge): for the rest of the match he is twice as likely to be at fault. A lectured player can't be wound up.
+- A Big Call's Authority and Heat come on top of what the call normally costs. It is right only if the restart and the card are both exactly right.
+- After a right Big Call, the next call costs no Authority ("players stop arguing").
+- A Big Call needs the entire hand, so a hand with *Make an example* can only be used on a red.
+- A second yellow sends a player off. Players who are sent off take no further part.
+- Each team has one troublemaker, involved in about a third of its incidents. The two teams are in `Rules/Data/teams.json`.

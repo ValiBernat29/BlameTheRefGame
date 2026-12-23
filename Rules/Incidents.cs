@@ -14,7 +14,17 @@ public sealed record Truth(string Id, IncidentType Type, Restart Restart, Card C
     public IncidentKind LooksLike => Type == IncidentType.ShirtPull ? IncidentKind.ShirtPull : IncidentKind.Challenge;
 }
 
-public sealed record Incident(Situation Situation, Truth Truth);
+/// <param name="Attacker">The player who went down or was held.</param>
+/// <param name="Defender">The player who challenged or held him.</param>
+public sealed record Incident(Situation Situation, Truth Truth, Player Attacker, Player Defender)
+{
+    /// <summary>The player a call goes against.</summary>
+    public Player PlayerAgainst(Restart restart) =>
+        Situation.GoesAgainst(restart) == Attacker.Side ? Attacker : Defender;
+}
+
+/// <summary>What the next incident depends on. All of it is public.</summary>
+public sealed record IncidentRequest(Moment Moment, int Heat, IReadOnlyList<PlayerState> Players);
 
 /// <summary>What each kind of moment can throw up. These odds are public facts, so they never depend on the truth.</summary>
 public sealed record MomentOdds
@@ -73,33 +83,46 @@ public sealed record IncidentTable
     public IEnumerable<TruthOdds> TruthsFor(IncidentKind kind) => Truths.Where(t => t.Truth.LooksLike == kind);
 
     /// <summary>
-    /// Decides the truth first, then the public facts. Always takes the same five numbers from the
-    /// generator, so neither these facts nor the next incident can hint at what was rolled.
+    /// Picks the players, decides the truth, then rolls the other public facts. Always takes the same
+    /// seven numbers from the generator, so neither these facts nor the next incident can hint at what was rolled.
     /// </summary>
-    public Incident Create(Rng rng, Moment moment, int heat)
+    public Incident Create(Rng rng, IncidentRequest request, double windUpFactor)
     {
-        var odds = Moments.Single(m => m.Moment == moment);
+        var odds = Moments.Single(m => m.Moment == request.Moment);
         bool Chance(double percent) => rng.NextDouble() * 100 < percent;
 
         var kind = Chance(odds.ShirtPullPercent) ? IncidentKind.ShirtPull : IncidentKind.Challenge;
-        var truth = PickTruth(kind, heat, rng.NextDouble() * 100);
         var attackers = Chance(odds.HomeAttacksPercent) ? Side.Home : Side.Away;
+        var attacker = PickPlayer(p => p.Player.Side == attackers);
+        var defender = PickPlayer(p => p.Player.Side != attackers);
+        var truth = PickTruth();
         var inBox = Chance(odds.InBoxPercent);
         var advantageOn = Chance(odds.AdvantagePercent);
-        return new(new(kind, attackers, inBox, advantageOn), truth);
+        return new(new(kind, attackers, inBox, advantageOn), truth, attacker.Player, defender.Player);
+
+        PlayerState PickPlayer(Func<PlayerState, bool> onThisSide) =>
+            Pick(rng, request.Players.Where(onThisSide), p => p.SentOff ? 0 : p.Trouble);
+
+        Truth PickTruth() => Pick(rng, TruthsFor(kind), t => t.PercentAt(request.Heat) * (t.Restart switch
+        {
+            Restart.FoulByDefender => Weight(defender.Mood),
+            Restart.FoulByAttacker => Weight(attacker.Mood),
+            _ => 1,
+        })).Truth;
+
+        double Weight(Mood mood) => mood switch { Mood.Behaving => 0, Mood.WoundUp => windUpFactor, _ => 1 };
     }
 
-    private Truth PickTruth(IncidentKind kind, int heat, double roll)
+    /// <summary>Picks one item, using exactly one number from the generator. Items with weight 0 are never picked.</summary>
+    private static T Pick<T>(Rng rng, IEnumerable<T> items, Func<T, double> weightOf)
     {
-        TruthOdds? last = null;
-        foreach (var odds in TruthsFor(kind))
+        var options = items.Select(item => (Item: item, Weight: weightOf(item))).Where(o => o.Weight > 0).ToList();
+        var roll = rng.NextDouble() * options.Sum(o => o.Weight);
+        foreach (var (item, weight) in options)
         {
-            var percent = odds.PercentAt(heat);
-            if (percent <= 0) continue;
-            last = odds;
-            if (roll < percent) return odds.Truth;
-            roll -= percent;
+            if (roll < weight) return item;
+            roll -= weight;
         }
-        return last!.Truth; // Only reached through rounding.
+        return options[^1].Item; // Only reached through rounding.
     }
 }

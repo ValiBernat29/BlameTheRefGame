@@ -1,0 +1,25 @@
+{
+  "tools": [
+    { "id": "stern-lecture", "name": "Stern lecture", "nerve": 2, "needs": "Nothing", "effects": [
+      { "kind": "Heat", "normal": 6, "bigRight": 6, "bigWrong": 6 },
+      { "kind": "CalmPlayers", "normal": 1, "bigRight": 2, "bigWrong": -1 } ] },
+    { "id": "captains-word", "name": "Captain's word", "nerve": 2, "needs": "Nothing", "effects": [
+      { "kind": "Heat", "normal": -12, "bigRight": -24, "bigWrong": 12 },
+      { "kind": "OweFavour", "normal": 1, "bigRight": 1, "bigWrong": 1 } ] },
+    { "id": "quick-restart", "name": "Quick restart", "nerve": 1, "needs": "Nothing", "effects": [
+      { "kind": "CutCallHeat", "normal": 10, "bigRight": 20, "bigWrong": -10 },
+      { "kind": "CalmPlayers", "normal": -1, "bigRight": -1, "bigWrong": -1 } ] },
+    { "id": "whistle-blast", "name": "Whistle blast", "nerve": 1, "needs": "Nothing", "effects": [
+      { "kind": "CutCallAuthority", "normal": 5, "bigRight": 10, "bigWrong": -5 } ] },
+    { "id": "make-an-example", "name": "Make an example", "nerve": 3, "needs": "RedCard", "effects": [
+      { "kind": "HeatByReplay", "normal": -30, "bigRight": -60, "bigWrong": -30 } ] },
+    { "id": "take-the-register", "name": "Take the register", "nerve": 0, "needs": "AnyCard", "effects": [
+      { "kind": "DrawTools", "normal": 2, "bigRight": 4, "bigWrong": -2 } ] },
+    { "id": "i-saw-that", "name": "I saw that", "nerve": 1, "needs": "Nothing", "effects": [
+      { "kind": "NerveOnNextCard", "normal": 4, "bigRight": 8, "bigWrong": -4 } ] },
+    { "id": "zero-tolerance", "name": "Zero tolerance", "nerve": 2, "needs": "Nothing", "effects": [
+      { "kind": "CardsWithoutHeat", "normal": 3, "bigRight": 6, "bigWrong": -3 } ] },
+    { "id": "whole-class", "name": "Whole class stays behind", "nerve": 2, "needs": "Nothing", "effects": [
+      { "kind": "HeatPerCardShown", "normal": -4, "bigRight": -8, "bigWrong": 4, "cardLimit": 5 } ] }
+  ]
+}

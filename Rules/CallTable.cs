@@ -64,17 +64,20 @@ public sealed record CallTable
 
         var against = situation.GoesAgainst(decision.Restart);
         var effect = RowFor(situation, decision.Restart)!.Against(against);
-        effect += decision.Card switch
-        {
-            Card.None => default,
-            Card.Yellow => Yellow.Against(against),
-            Card.Red => Red.Against(against),
-            _ => throw new ArgumentOutOfRangeException(nameof(decision)),
-        };
+        effect += CardEffect(decision.Card, against);
         if (heatBeforeCall >= AngryCrowd.FromHeat)
             effect += AngryCrowd.Against(against);
         return effect;
     }
+
+    /// <summary>The part of a call's cost that comes from its card.</summary>
+    public Effect CardEffect(Card card, Side against) => card switch
+    {
+        Card.None => default,
+        Card.Yellow => Yellow.Against(against),
+        Card.Red => Red.Against(against),
+        _ => throw new ArgumentOutOfRangeException(nameof(card)),
+    };
 
     private SidedEffect? RowFor(Situation situation, Restart restart) =>
         situation.InBox && restart == Restart.FoulByDefender

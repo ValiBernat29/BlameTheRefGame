@@ -1,0 +1,12 @@
+{
+  "home": { "name": "Grimble Town", "players": [
+    { "name": "Ogden", "trouble": 0 }, { "name": "Pratt", "trouble": 1 }, { "name": "Sugden", "trouble": 5 },
+    { "name": "Birtles", "trouble": 1 }, { "name": "Mole", "trouble": 1 }, { "name": "Fairweather", "trouble": 1 },
+    { "name": "Crisp", "trouble": 1 }, { "name": "Hardcastle", "trouble": 1 }, { "name": "Tibbs", "trouble": 1 },
+    { "name": "Onions", "trouble": 1 }, { "name": "Lamb", "trouble": 1 } ] },
+  "away": { "name": "Port Addle Athletic", "players": [
+    { "name": "Pike", "trouble": 0 }, { "name": "Strand", "trouble": 1 }, { "name": "Gannet", "trouble": 1 },
+    { "name": "Kettle", "trouble": 5 }, { "name": "Bosun", "trouble": 1 }, { "name": "Winkle", "trouble": 1 },
+    { "name": "Moss", "trouble": 1 }, { "name": "Quill", "trouble": 1 }, { "name": "Dredge", "trouble": 1 },
+    { "name": "Hatch", "trouble": 1 }, { "name": "Sands", "trouble": 1 } ] }
+}

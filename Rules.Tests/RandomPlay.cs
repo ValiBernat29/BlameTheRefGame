@@ -1,0 +1,31 @@
+using BlameTheRef.Rules;
+
+namespace BlameTheRef.Rules.Tests;
+
+internal static class RandomPlay
+{
+    /// <summary>Picks a random decision and a random way to deliver it that the rules allow.</summary>
+    public static (Decision, Delivery) Pick(Match match, Rng chooser, bool allowReplay = true)
+    {
+        var options = TestMatch.Data.Calls.DecisionsFor(match.Current!.Situation).ToList();
+        var decision = options[chooser.Next(options.Count)];
+        if (allowReplay && chooser.Next(3) == 0)
+        {
+            var big = new Delivery(match.Hand.Select(t => t.Id).ToList(), BigCall: true);
+            if (match.WhyNot(decision, big) is null) return (decision, big);
+        }
+        var delivery = Delivery.Plain;
+        foreach (var tool in match.Hand)
+        {
+            if (tool.PlaysReplay && !allowReplay) continue;
+            var next = chooser.Next(3) switch
+            {
+                0 => delivery with { Tools = [.. delivery.Tools, tool.Id] },
+                1 => delivery with { Keep = tool.Id },
+                _ => delivery,
+            };
+            if (match.WhyNot(decision, next) is null) delivery = next;
+        }
+        return (decision, delivery);
+    }
+}

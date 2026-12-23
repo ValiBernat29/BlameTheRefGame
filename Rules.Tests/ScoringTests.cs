@@ -9,7 +9,8 @@ public class ScoringTests
 {
     private static double Score(Restart trueRestart, Card trueCard, Restart restart, Card card, bool advantageOn = false) =>
         Scoring.Score(
-            new(new(IncidentKind.Challenge, Side.Home, InBox: false, advantageOn), new("test", IncidentType.Tackle, trueRestart, trueCard)),
+            new(new(IncidentKind.Challenge, Side.Home, InBox: false, advantageOn), new("test", IncidentType.Tackle, trueRestart, trueCard),
+                new("Attacker", Side.Home), new("Defender", Side.Away)),
             new(restart, card));
 
     [Theory]
